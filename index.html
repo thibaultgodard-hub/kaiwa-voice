@@ -1,0 +1,633 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Kaiwa Voice</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Zen+Kaku+Gothic+New:wght@400;500;700&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* Layout: one-screen app. Header / scrolling conversation / mic dock.
+   English speaker = left, sea-glass teal. Japanese speaker = right, ai-iro indigo. */
+:root {
+  --bg: #f5f6f8;
+  --surface: #ffffff;
+  --fg: #1b1f27;
+  --muted: #5d6573;
+  --line: #dde1e8;
+  --en: #0f766e;
+  --en-soft: #e2f3f1;
+  --ja: #3f3d9e;
+  --ja-soft: #e8e7f7;
+  --danger: #b4232f;
+  --font-body: "Inter", "Zen Kaku Gothic New", system-ui, -apple-system, "Hiragino Sans", "Yu Gothic", sans-serif;
+  --font-ja: "Zen Kaku Gothic New", "Hiragino Sans", "Yu Gothic", "Noto Sans JP", sans-serif;
+  --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --radius: 14px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12141a; --surface: #1b1e26; --fg: #e9ebf0; --muted: #9aa2b1; --line: #2c303b;
+    --en: #4fc3b5; --en-soft: #15302d; --ja: #a5a3f5; --ja-soft: #24234a; --danger: #ff7a84;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12141a; --surface: #1b1e26; --fg: #e9ebf0; --muted: #9aa2b1; --line: #2c303b;
+  --en: #4fc3b5; --en-soft: #15302d; --ja: #a5a3f5; --ja-soft: #24234a; --danger: #ff7a84;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg);
+  font: 15px/1.5 var(--font-body);
+  display: flex; flex-direction: column; overflow: hidden;
+}
+button, select, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--ja); outline-offset: 2px; }
+.wrap { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+
+/* Header */
+header { border-bottom: 1px solid var(--line); background: var(--surface); }
+header .wrap { display: flex; align-items: center; gap: 12px; padding-block: 10px; max-width: 900px; margin: 0 auto; }
+.brand { font-family: var(--font-display); font-weight: 600; font-size: 18px; letter-spacing: -0.01em; display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
+.brand small { font-family: var(--font-ja); font-weight: 500; font-size: 13px; color: var(--muted); }
+.spacer { flex: 1; }
+.iconbtn { white-space: nowrap; border: 1px solid var(--line); background: transparent; border-radius: 10px; padding: 6px 10px; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
+.iconbtn:hover { background: var(--bg); }
+.iconbtn[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+
+/* Conversation */
+main { flex: 1; min-height: 0; overflow-y: auto; }
+#log { max-width: 900px; margin: 0 auto; padding-block: 16px; display: flex; flex-direction: column; gap: 14px; }
+.turn { max-width: min(560px, 88%); display: flex; flex-direction: column; gap: 4px; }
+.turn.en { align-self: flex-start; }
+.turn.ja { align-self: flex-end; align-items: flex-end; }
+.who { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 600; }
+.bubble { border-radius: var(--radius); padding: 10px 14px; background: var(--surface); border: 1px solid var(--line); min-width: 0; }
+.turn.en .bubble { border-top-left-radius: 4px; }
+.turn.ja .bubble { border-top-right-radius: 4px; }
+.orig { color: var(--muted); font-size: 13.5px; overflow-wrap: anywhere; }
+.trans { font-size: 19px; line-height: 1.45; font-weight: 500; margin-top: 4px; overflow-wrap: anywhere; }
+.turn.en .trans { color: var(--ja); font-family: var(--font-ja); }
+.turn.ja .trans { color: var(--en); }
+.reading { font-size: 13px; color: var(--muted); font-style: italic; margin-top: 2px; }
+.tools { display: flex; gap: 6px; margin-top: 8px; }
+.tools button { border: 0; background: var(--bg); border-radius: 8px; padding: 3px 9px; font-size: 12px; color: var(--muted); }
+.tools button:hover { color: var(--fg); }
+.pending .trans { color: var(--muted) !important; font-weight: 400; }
+.err { color: var(--danger); font-size: 13px; margin-top: 4px; }
+.empty { margin: 8vh auto 0; text-align: center; color: var(--muted); max-width: 420px; display: flex; flex-direction: column; gap: 10px; }
+.empty h1 { font-family: var(--font-display); font-weight: 600; font-size: 24px; color: var(--fg); margin: 0; text-wrap: balance; }
+.empty .ex { font-family: var(--font-ja); color: var(--ja); }
+
+/* Live caption */
+#live { max-width: 900px; margin: 0 auto; min-height: 0; }
+#live:not(:empty) { padding-block: 8px; }
+.livecap { font-size: 16px; padding: 8px 12px; border-radius: 10px; border: 1px dashed var(--line); background: var(--surface); }
+.livecap .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; animation: pulse 1s infinite; vertical-align: middle; }
+@keyframes pulse { 50% { opacity: .25; } }
+
+/* Dock */
+footer { background: var(--surface); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom, 0px); }
+footer .wrap { max-width: 900px; margin: 0 auto; padding-block: 12px; display: flex; flex-direction: column; gap: 10px; }
+.mics { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.mic {
+  border: 0; border-radius: 18px; padding: 14px 12px;
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  font-weight: 600; font-size: 16px; min-height: 64px; transition: transform .08s, box-shadow .2s;
+}
+.mic small { display: block; font-weight: 400; font-size: 12px; opacity: .85; }
+.mic .lbl { text-align: left; line-height: 1.25; }
+.mic svg { width: 26px; height: 26px; flex: none; }
+.mic.en { background: var(--en); }
+.mic.ja { background: var(--ja); font-family: var(--font-ja); }
+.mic { color: var(--surface); }
+.mic:active { transform: scale(.98); }
+.mic.on { box-shadow: 0 0 0 4px var(--bg), 0 0 0 7px currentColor; }
+.mic.en.on { box-shadow: 0 0 0 4px var(--surface), 0 0 0 7px var(--en); }
+.mic.ja.on { box-shadow: 0 0 0 4px var(--surface), 0 0 0 7px var(--ja); }
+.mic:disabled { opacity: .45; cursor: not-allowed; }
+.typebar { display: flex; gap: 8px; }
+.typebar input { flex: 1; min-width: 0; border: 1px solid var(--line); background: var(--bg); border-radius: 10px; padding: 8px 12px; }
+.typebar button { border: 1px solid var(--line); background: var(--bg); border-radius: 10px; padding: 8px 12px; font-size: 13px; white-space: nowrap; }
+.status { font-size: 12px; color: var(--muted); min-height: 1em; }
+
+/* Settings */
+dialog { border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--fg); padding: 0; width: min(460px, calc(100% - 32px)); }
+dialog::backdrop { background: rgb(0 0 0 / .4); }
+.dlg { padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; }
+.dlg h2 { margin: 0; font-family: var(--font-display); font-size: 18px; }
+.field { display: flex; flex-direction: column; gap: 4px; }
+.field label, .field .lab { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.field select, .field input[type=password], .field input[type=text] { border: 1px solid var(--line); background: var(--bg); border-radius: 10px; padding: 8px 10px; width: 100%; }
+.field .hint { font-size: 12px; color: var(--muted); }
+.check { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.dlg .row { display: flex; justify-content: flex-end; gap: 8px; }
+.dlg .row button { border: 1px solid var(--line); background: var(--fg); color: var(--bg); border-radius: 10px; padding: 8px 16px; }
+
+/* Face-to-face: top half is mirrored for the Japanese speaker across the table */
+body.f2f main { display: none; }
+#f2f { display: none; }
+body.f2f #f2f { flex: 1; min-height: 0; display: grid; grid-template-rows: 1fr 1fr; }
+.half { padding: 16px max(16px, env(safe-area-inset-left, 0px)); display: flex; flex-direction: column; justify-content: center; gap: 8px; overflow: auto; border-bottom: 1px solid var(--line); }
+.half.top { transform: rotate(180deg); background: var(--ja-soft); }
+.half.bottom { background: var(--en-soft); }
+.half .big { font-size: clamp(22px, 5vw, 34px); line-height: 1.35; font-weight: 500; overflow-wrap: anywhere; }
+.half.top .big { font-family: var(--font-ja); color: var(--ja); }
+.half.bottom .big { color: var(--en); }
+.half .small { color: var(--muted); font-size: 14px; }
+
+@media (max-width: 480px) {
+  .brand small { display: none; }
+  .iconbtn .t { display: none; }
+  header .wrap { gap: 8px; }
+  .mic { font-size: 15px; padding: 12px 8px; }
+  .mic small { display: none; }
+  .trans { font-size: 17px; }
+}
+@media (prefers-reduced-motion: reduce) { .livecap .dot { animation: none; } .mic { transition: none; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="brand">Kaiwa Voice <small>会話ボイス · EN ⇄ JA</small></div>
+    <div class="spacer"></div>
+    <button class="iconbtn" id="f2fBtn" aria-pressed="false" title="Face-to-face mode: the top half flips for the person across the table">⇅<span class="t"> Face-to-face</span></button>
+    <button class="iconbtn" id="copyBtn" title="Copy the whole conversation">Copy</button>
+    <button class="iconbtn" id="setBtn" title="Settings">Settings</button>
+  </div>
+</header>
+
+<main id="main"><div class="wrap"><div id="log"></div></div></main>
+
+<section id="f2f" aria-label="Face-to-face view">
+  <div class="half top" lang="ja">
+    <div class="small" id="topSmall">相手の言葉がここに日本語で表示されます</div>
+    <div class="big" id="topBig">下の「日本語で話す」を押して話してください。</div>
+  </div>
+  <div class="half bottom">
+    <div class="small" id="botSmall">Your partner's words appear here in English</div>
+    <div class="big" id="botBig">Tap “Speak English” and talk.</div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <div id="live" aria-live="polite"></div>
+    <div class="mics">
+      <button class="mic en" id="micEn" aria-pressed="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+        <span class="lbl">Speak English<small>→ 日本語に翻訳</small></span>
+      </button>
+      <button class="mic ja" id="micJa" aria-pressed="false" lang="ja">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+        <span class="lbl">日本語で話す<small>→ English</small></span>
+      </button>
+    </div>
+    <form class="typebar" id="typeForm">
+      <input id="typeIn" type="text" placeholder="Or type in English or 日本語…" autocomplete="off" aria-label="Type a sentence to translate">
+      <button type="submit">Translate</button>
+    </form>
+    <div class="status" id="status"></div>
+  </div>
+</footer>
+
+<dialog id="settings">
+  <form class="dlg" method="dialog" id="setForm">
+    <h2>Settings</h2>
+    <div class="field">
+      <label for="polite">Japanese politeness</label>
+      <select id="polite">
+        <option value="casual">Casual (friends, family)</option>
+        <option value="polite" selected>Polite (です・ます)</option>
+        <option value="formal">Formal (keigo, business)</option>
+      </select>
+    </div>
+    <label class="check"><input type="checkbox" id="romaji" checked> Show romaji under Japanese translations</label>
+    <label class="check"><input type="checkbox" id="autoSpeak" checked> Read translations aloud</label>
+    <label class="check"><input type="checkbox" id="autoSend" checked> Translate automatically when the speaker pauses</label>
+    <div class="field">
+      <label for="rate">Speech speed</label>
+      <select id="rate"><option value="0.85">Slow</option><option value="1" selected>Normal</option><option value="1.15">Fast</option></select>
+    </div>
+    <div id="standaloneSettings" hidden>
+      <div class="field">
+        <label for="engine">Translation engine</label>
+        <select id="engine">
+          <option value="claude">Claude (best quality, needs API key)</option>
+          <option value="free">MyMemory (free, basic quality)</option>
+        </select>
+      </div>
+      <div class="field" id="keyField">
+        <label for="apiKey">Anthropic API key</label>
+        <input type="password" id="apiKey" placeholder="sk-ant-…" autocomplete="off">
+        <span class="hint">Stored only in this browser and sent only to api.anthropic.com.</span>
+      </div>
+      <div class="field" id="modelField">
+        <label for="model">Claude model</label>
+        <select id="model">
+          <option value="claude-opus-5-5">Claude Opus 5.5 (best)</option>
+          <option value="claude-sonnet-5-5">Claude Sonnet 5.5</option>
+          <option value="claude-haiku-5-5">Claude Haiku 5.5 (fastest)</option>
+        </select>
+      </div>
+    </div>
+    <div class="field">
+      <span class="lab">Running on</span>
+      <span class="hint" id="envInfo">Detecting…</span>
+    </div>
+    <div class="row">
+      <button type="button" id="clearBtn" style="background:transparent;color:var(--danger)">Clear conversation</button>
+      <button value="ok">Done</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const LANG = {
+    en: { name: "English", stt: "en-US", tts: "en-US", short: "en" },
+    ja: { name: "Japanese", stt: "ja-JP", tts: "ja-JP", short: "ja" },
+  };
+  const other = (l) => (l === "en" ? "ja" : "en");
+
+  /* ---------- settings (per-browser convenience) ---------- */
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem("kaiwa." + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+    set(k, v) { try { localStorage.setItem("kaiwa." + k, JSON.stringify(v)); } catch {} },
+  };
+  const S = {
+    polite: store.get("polite", "polite"),
+    romaji: store.get("romaji", true),
+    autoSpeak: store.get("autoSpeak", true),
+    autoSend: store.get("autoSend", true),
+    rate: store.get("rate", "1"),
+    engine: store.get("engine", "claude"),
+    apiKey: store.get("apiKey", ""),
+    model: store.get("model", "claude-opus-5-5"),
+  };
+  function loadSettingsForm() {
+    $("polite").value = S.polite; $("romaji").checked = S.romaji; $("autoSpeak").checked = S.autoSpeak;
+    $("autoSend").checked = S.autoSend; $("rate").value = S.rate; $("engine").value = S.engine;
+    $("apiKey").value = S.apiKey; $("model").value = S.model; syncEngineFields();
+  }
+  function syncEngineFields() { const c = $("engine").value === "claude"; $("keyField").hidden = !c; $("modelField").hidden = !c; }
+  $("engine").addEventListener("change", syncEngineFields);
+  $("setBtn").addEventListener("click", () => { loadSettingsForm(); try { $("settings").showModal(); } catch { $("settings").setAttribute("open", ""); } });
+  $("settings").addEventListener("close", () => {
+    S.polite = $("polite").value; S.romaji = $("romaji").checked; S.autoSpeak = $("autoSpeak").checked;
+    S.autoSend = $("autoSend").checked; S.rate = $("rate").value; S.engine = $("engine").value;
+    S.apiKey = $("apiKey").value.trim(); S.model = $("model").value;
+    for (const k in S) store.set(k, S[k]);
+    tts.setRate?.(Number(S.rate));
+  });
+
+  /* ---------- environment: claude.ai artifact capabilities, or plain browser APIs ---------- */
+  const env = { dict: null, sample: null, tts: null, ready: false };
+  const WebSR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const hasClaude = !!(window.claude && typeof window.claude.use === "function");
+
+  async function initEnv() {
+    if (hasClaude) {
+      const [d, s, t] = await Promise.all(["dictation", "sample", "tts"].map((n) => window.claude.use(n).catch(() => null)));
+      env.dict = d; env.sample = s; env.tts = t;
+      if (d) wireDictation(d);
+      if (t) t.onState?.(({ state }) => { speakingNow = state !== "idle"; });
+    }
+    env.ready = true;
+    const parts = [];
+    parts.push(env.dict ? "Claude dictation" : WebSR ? "browser speech recognition" : "no microphone (type instead)");
+    parts.push(env.sample ? "Claude translation" : S.engine === "claude" ? "Claude API" : "MyMemory");
+    parts.push(env.tts ? "Claude voice" : "speechSynthesis" in window ? "browser voice" : "no voice output");
+    $("envInfo").textContent = parts.join(" · ");
+    $("standaloneSettings").hidden = !!env.sample;
+    const noMic = !env.dict && !WebSR;
+    $("micEn").disabled = noMic; $("micJa").disabled = noMic;
+    if (noMic) setStatus("Voice input isn't available in this browser. Use Chrome, Edge or Safari, or type below.");
+    else if (!env.sample && S.engine === "claude" && !S.apiKey) setStatus("Add an Anthropic API key in Settings for Claude translation, or switch the engine to MyMemory.");
+  }
+
+  /* ---------- conversation state ---------- */
+  const turns = []; // {id, from, to, text, translation, reading, error}
+  let nextId = 1;
+  function setStatus(t) { $("status").textContent = t || ""; }
+
+  function render() {
+    const log = $("log");
+    log.textContent = "";
+    if (!turns.length) {
+      const e = document.createElement("div"); e.className = "empty";
+      const h = document.createElement("h1"); h.textContent = "Talk across English and Japanese";
+      const p = document.createElement("p"); p.textContent = "Press the button for the language you're speaking. Your words are translated and read aloud for the other person.";
+      const ex = document.createElement("p"); ex.className = "ex"; ex.lang = "ja"; ex.textContent = "話す言語のボタンを押してください。翻訳が相手の言語で読み上げられます。";
+      e.append(h, p, ex); log.append(e);
+    }
+    for (const t of turns) {
+      const wrap = document.createElement("div");
+      wrap.className = "turn " + t.from + (t.translation == null && !t.error ? " pending" : "");
+      const who = document.createElement("div"); who.className = "who";
+      who.textContent = t.from === "en" ? "English speaker" : "日本語の話者";
+      const b = document.createElement("div"); b.className = "bubble";
+      const o = document.createElement("div"); o.className = "orig"; o.lang = t.from; o.textContent = t.text;
+      const tr = document.createElement("div"); tr.className = "trans"; tr.lang = t.to;
+      tr.textContent = t.translation ?? (t.error ? "" : "Translating…");
+      b.append(o, tr);
+      if (t.reading && S.romaji) { const r = document.createElement("div"); r.className = "reading"; r.textContent = t.reading; b.append(r); }
+      if (t.error) { const er = document.createElement("div"); er.className = "err"; er.textContent = t.error; b.append(er); }
+      const tools = document.createElement("div"); tools.className = "tools";
+      if (t.translation) {
+        const play = document.createElement("button"); play.type = "button"; play.textContent = "▶ Play";
+        play.addEventListener("click", () => speak(t.translation, t.to, true));
+        tools.append(play);
+      }
+      if (t.error) {
+        const retry = document.createElement("button"); retry.type = "button"; retry.textContent = "Retry";
+        retry.addEventListener("click", () => runTranslation(t));
+        tools.append(retry);
+      }
+      if (tools.children.length) b.append(tools);
+      wrap.append(who, b); log.append(wrap);
+    }
+    const m = $("main"); m.scrollTop = m.scrollHeight;
+    renderF2F();
+  }
+
+  function renderF2F() {
+    // Top (mirrored) half shows Japanese for the Japanese speaker; bottom shows English.
+    const lastToJa = [...turns].reverse().find((t) => t.to === "ja" && t.translation);
+    const lastToEn = [...turns].reverse().find((t) => t.to === "en" && t.translation);
+    if (lastToJa) { $("topBig").textContent = lastToJa.translation; $("topSmall").textContent = lastToJa.text; }
+    if (lastToEn) { $("botBig").textContent = lastToEn.translation; $("botSmall").textContent = lastToEn.text; }
+  }
+
+  /* ---------- translation ---------- */
+  const POLITE = {
+    casual: "casual, friendly Japanese (plain form, as between friends)",
+    polite: "natural polite Japanese (です/ます form)",
+    formal: "formal business Japanese using appropriate keigo",
+  };
+  function buildPrompt(t) {
+    const ctx = turns.filter((x) => x !== t && x.translation).slice(-6)
+      .map((x) => `${LANG[x.from].name} speaker: ${x.text}\n(${LANG[x.to].name}: ${x.translation})`).join("\n");
+    const toJa = t.to === "ja";
+    return [
+      "You are the interpreter in a live spoken conversation between an English speaker and a Japanese speaker.",
+      `Translate the new ${LANG[t.from].name} utterance into ${toJa ? POLITE[S.polite] : "natural, conversational English"}.`,
+      "The utterance came from speech recognition, so fix obvious recognition errors and missing punctuation, but keep the speaker's meaning, tone and intent. Translate only; never answer or comment on it.",
+      ctx ? `Recent conversation, for context (pronouns, names, topic):\n${ctx}` : "",
+      `New ${LANG[t.from].name} utterance:\n<utterance>${t.text}</utterance>`,
+      `Reply with only a JSON object: {"translation": string${toJa ? ', "romaji": string (Hepburn romanization of your translation)' : ""}}`,
+    ].filter(Boolean).join("\n\n");
+  }
+  function parseJSON(text) {
+    const m = text.match(/\{[\s\S]*\}/);
+    if (!m) throw new Error("Unexpected reply from the translator.");
+    return JSON.parse(m[0]);
+  }
+
+  async function translateClaudeCapability(t) {
+    const r = await env.sample.json(buildPrompt(t), { modelTier: "quick" });
+    return { translation: String(r.translation || "").trim(), reading: r.romaji ? String(r.romaji) : null };
+  }
+
+  async function translateClaudeAPI(t) {
+    if (!S.apiKey) throw new Error("Add your Anthropic API key in Settings, or switch the engine to MyMemory.");
+    const res = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-api-key": S.apiKey,
+        "anthropic-version": "2023-06-01",
+        "anthropic-beta": "server-side-fallback-2026-07-01",
+        "anthropic-dangerous-direct-browser-access": "true",
+      },
+      body: JSON.stringify({
+        model: S.model,
+        max_tokens: 2048,
+        output_config: { effort: "low" },
+        fallbacks: "default",
+        messages: [{ role: "user", content: buildPrompt(t) }],
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const msg = data?.error?.message || res.statusText;
+      if (res.status === 401) throw new Error("The API key was rejected. Check it in Settings.");
+      if (res.status === 429) throw new Error("Rate limited by the API. Wait a moment and retry.");
+      throw new Error("Claude API error: " + msg);
+    }
+    if (data.stop_reason === "refusal") throw new Error("Claude declined to translate this.");
+    const text = (data.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
+    const r = parseJSON(text);
+    return { translation: String(r.translation || "").trim(), reading: r.romaji ? String(r.romaji) : null };
+  }
+
+  async function translateFree(t) {
+    const url = "https://api.mymemory.translated.net/get?q=" + encodeURIComponent(t.text) + "&langpair=" + t.from + "|" + t.to;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error("MyMemory error " + res.status);
+    const data = await res.json();
+    const out = data?.responseData?.translatedText;
+    if (!out) throw new Error("No translation returned.");
+    return { translation: out, reading: null };
+  }
+
+  async function runTranslation(t) {
+    t.error = null; t.translation = null; render();
+    try {
+      const r = env.sample ? await translateClaudeCapability(t)
+        : S.engine === "claude" ? await translateClaudeAPI(t) : await translateFree(t);
+      if (!r.translation) throw new Error("Empty translation.");
+      t.translation = r.translation; t.reading = r.reading;
+      render();
+      if (S.autoSpeak) speak(t.translation, t.to, false);
+    } catch (e) {
+      const code = e && e.code;
+      t.error = code === "not_granted" ? "Translation needs your permission. Allow it in this page's Permissions menu."
+        : code === "rate_limited" ? "Too many translations right now. Wait a moment and retry."
+        : (e && e.message) || "Translation failed.";
+      render();
+    }
+  }
+
+  function addUtterance(text, from) {
+    text = (text || "").trim();
+    if (!text) return;
+    const t = { id: nextId++, from, to: other(from), text, translation: null, reading: null, error: null };
+    turns.push(t);
+    runTranslation(t);
+  }
+
+  /* ---------- speech output ---------- */
+  let speakingNow = false;
+  const tts = {
+    setRate(r) { if (env.tts) env.tts.setRate?.(r); },
+  };
+  function speak(text, lang, fromClick) {
+    if (env.tts) {
+      env.tts.speak(text, { language: LANG[lang].short, rate: Number(S.rate) }).catch((e) => {
+        if (e && (e.code === "not_granted" || e.code === "unavailable")) setStatus("Reading aloud is turned off for this page.");
+        else if (e && e.code === "busy") setStatus("Can't speak while the microphone is on.");
+      });
+      return;
+    }
+    if (!("speechSynthesis" in window)) return;
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = LANG[lang].tts; u.rate = Number(S.rate);
+    const v = speechSynthesis.getVoices().find((x) => x.lang && x.lang.toLowerCase().startsWith(LANG[lang].short));
+    if (v) u.voice = v;
+    speechSynthesis.cancel(); speechSynthesis.speak(u);
+  }
+  if ("speechSynthesis" in window) speechSynthesis.getVoices();
+
+  /* ---------- speech input ---------- */
+  let listening = null; // "en" | "ja" | null
+  let buffer = "";
+  let partial = "";
+  let silenceTimer = 0;
+  let rec = null;
+
+  function showLive() {
+    const live = $("live");
+    live.textContent = "";
+    if (!listening) return;
+    const d = document.createElement("div"); d.className = "livecap";
+    const dot = document.createElement("span"); dot.className = "dot";
+    dot.style.background = listening === "en" ? "var(--en)" : "var(--ja)";
+    const txt = document.createElement("span"); txt.lang = listening;
+    const words = (buffer + " " + partial).trim();
+    txt.textContent = words || (listening === "en" ? "Listening… speak English" : "聞いています… 日本語でどうぞ");
+    d.append(dot, txt); live.append(d);
+  }
+  function setMicUI() {
+    for (const [l, id] of [["en", "micEn"], ["ja", "micJa"]]) {
+      const b = $(id); const on = listening === l;
+      b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on));
+      b.querySelector(".lbl").firstChild.textContent = on ? (l === "en" ? "Tap to finish" : "タップで終了") : (l === "en" ? "Speak English" : "日本語で話す");
+    }
+    showLive();
+  }
+  function finishUtterance() {
+    clearTimeout(silenceTimer);
+    const from = listening; const text = (buffer + " " + partial).trim();
+    listening = null; buffer = ""; partial = "";
+    setMicUI();
+    if (from && text) addUtterance(text, from);
+  }
+  function armSilence() {
+    clearTimeout(silenceTimer);
+    if (!S.autoSend) return;
+    silenceTimer = setTimeout(() => { if (listening && !partial) stopListening(); }, 1500);
+  }
+
+  // claude.ai dictation capability
+  function wireDictation(d) {
+    d.onPartial(({ text }) => { partial = text; showLive(); if (!text) armSilence(); else clearTimeout(silenceTimer); });
+    d.onFinal(({ text }) => { buffer += text; partial = ""; showLive(); armSilence(); });
+    d.onState(({ state, reason }) => {
+      if (state === "idle" && listening) {
+        finishUtterance();
+        if (reason === "unavailable") setStatus("Dictation isn't available for that language here. Try typing.");
+        else if (reason === "not_granted") setStatus("Microphone access was turned off for this page. Re-enable it in the page's Permissions menu.");
+        else if (reason === "upstream_error") setStatus("The microphone or speech service failed. Try again.");
+      }
+    });
+  }
+
+  function startListening(lang) {
+    if (env.tts && speakingNow) env.tts.stop().catch(() => {});
+    if ("speechSynthesis" in window) speechSynthesis.cancel();
+    setStatus("");
+    if (env.dict) {
+      // Must be called synchronously from the click.
+      const p = env.dict.start({ language: LANG[lang].short });
+      listening = lang; buffer = ""; partial = ""; setMicUI();
+      p.catch((e) => {
+        listening = null; setMicUI();
+        if (e.code === "not_granted") setStatus("Microphone permission was declined. You can still type below.");
+        else if (e.code === "unavailable") setStatus("Dictation isn't available here for " + LANG[lang].name + ". Try typing.");
+        else if (e.code === "rate_limited") setStatus("Dictation is busy. Try again in a moment.");
+        else if (e.code !== "stopped") setStatus("Couldn't start the microphone (" + e.code + ").");
+      });
+      return;
+    }
+    if (!WebSR) return;
+    rec = new WebSR();
+    rec.lang = LANG[lang].stt; rec.interimResults = true; rec.continuous = !S.autoSend; rec.maxAlternatives = 1;
+    listening = lang; buffer = ""; partial = ""; setMicUI();
+    rec.onresult = (ev) => {
+      let interim = "";
+      for (let i = ev.resultIndex; i < ev.results.length; i++) {
+        const r = ev.results[i];
+        if (r.isFinal) buffer += (buffer && lang === "en" ? " " : "") + r[0].transcript.trim();
+        else interim += r[0].transcript;
+      }
+      partial = interim; showLive();
+    };
+    rec.onerror = (ev) => {
+      if (ev.error === "not-allowed" || ev.error === "service-not-allowed") setStatus("Microphone permission was blocked. Allow it in the browser's site settings.");
+      else if (ev.error === "no-speech") setStatus("No speech heard. Tap the button and speak.");
+      else if (ev.error !== "aborted") setStatus("Speech recognition error: " + ev.error);
+    };
+    rec.onend = () => { rec = null; if (listening) finishUtterance(); };
+    try { rec.start(); } catch (e) { listening = null; setMicUI(); setStatus("Couldn't start the microphone."); }
+  }
+  function stopListening() {
+    clearTimeout(silenceTimer);
+    if (env.dict) { env.dict.stop().catch(() => {}); return; } // onState("idle") finishes the turn
+    if (rec) { try { rec.stop(); } catch { finishUtterance(); } } else finishUtterance();
+  }
+  function micClick(lang) {
+    if (!env.ready) return;
+    if (listening === lang) return stopListening();
+    if (listening) { stopListening(); return; }
+    startListening(lang);
+  }
+  $("micEn").addEventListener("click", () => micClick("en"));
+  $("micJa").addEventListener("click", () => micClick("ja"));
+  document.addEventListener("keydown", (e) => {
+    if (e.target.closest("input, textarea, select, dialog")) return;
+    if (e.key === "e" || e.key === "E") { e.preventDefault(); micClick("en"); }
+    if (e.key === "j" || e.key === "J") { e.preventDefault(); micClick("ja"); }
+  });
+
+  /* ---------- typed input ---------- */
+  const JA_RE = /[぀-ヿ㐀-鿿ｦ-ﾟ]/;
+  $("typeForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const v = $("typeIn").value.trim();
+    if (!v) return;
+    $("typeIn").value = "";
+    addUtterance(v, JA_RE.test(v) ? "ja" : "en");
+  });
+
+  /* ---------- misc controls ---------- */
+  $("f2fBtn").addEventListener("click", () => {
+    const on = !document.body.classList.contains("f2f");
+    document.body.classList.toggle("f2f", on);
+    $("f2fBtn").setAttribute("aria-pressed", String(on));
+    store.set("f2f", on);
+  });
+  if (store.get("f2f", false)) { document.body.classList.add("f2f"); $("f2fBtn").setAttribute("aria-pressed", "true"); }
+
+  $("copyBtn").addEventListener("click", async () => {
+    const text = turns.map((t) => `[${t.from.toUpperCase()}] ${t.text}\n[${t.to.toUpperCase()}] ${t.translation ?? ""}${t.reading ? "\n      " + t.reading : ""}`).join("\n\n");
+    if (!text) { setStatus("Nothing to copy yet."); return; }
+    try { await navigator.clipboard.writeText(text); setStatus("Conversation copied."); }
+    catch { setStatus("Copy isn't allowed here. Select the text on screen instead."); }
+  });
+  $("clearBtn").addEventListener("click", () => { turns.length = 0; render(); $("settings").close(); });
+
+  render();
+  initEnv();
+})();
+</script>
+</body>
+</html>
