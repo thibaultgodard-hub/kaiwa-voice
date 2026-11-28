@@ -7,7 +7,7 @@
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Zen+Kaku+Gothic+New:wght@400;500;700&family=Space+Grotesk:wght@500;600&display=swap">
+<link rel="stylesheet" crossorigin="anonymous" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Zen+Kaku+Gothic+New:wght@400;500;700&family=Space+Grotesk:wght@500;600&display=swap">
 <style>
 /* Layout: one-screen app. Header / scrolling conversation / live bar + mic dock.
    English speaker = left, sea-glass teal. Japanese speaker = right, ai-iro indigo. */
@@ -127,6 +127,27 @@ body.is-live .mic:not(.on) { opacity: .55; }
 .typebar input { flex: 1; min-width: 0; border: 1px solid var(--line); background: var(--bg); border-radius: 10px; padding: 8px 12px; }
 .typebar button { border: 1px solid var(--line); background: var(--bg); border-radius: 10px; padding: 8px 12px; font-size: 13px; white-space: nowrap; }
 .status { font-size: 12px; color: var(--danger); min-height: 1em; }
+.autobar { display: flex; align-items: center; gap: 16px; }
+.bigmic {
+  --lvl: 0; flex: none; width: 76px; height: 76px; border-radius: 50%; border: 0;
+  background: var(--fg); color: var(--bg); display: grid; place-items: center; position: relative;
+}
+.bigmic svg { width: 32px; height: 32px; }
+.bigmic::after {
+  content: ""; position: absolute; inset: -6px; border-radius: 50%;
+  border: 3px solid var(--en); opacity: 0; transform: scale(calc(1 + var(--lvl) * .25)); transition: transform .08s linear;
+}
+.bigmic[aria-pressed="true"] { background: #d9363e; color: #fff; }
+.bigmic[aria-pressed="true"]::after { opacity: 1; }
+.bigmic:disabled { opacity: .5; cursor: progress; }
+.autotext { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.autotext b { font-size: 17px; font-family: var(--font-display); font-weight: 600; }
+.autotext span { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.langtag { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: .06em; border-radius: 6px; padding: 1px 6px; margin-left: 6px; vertical-align: 1px; }
+.turn.en .langtag { background: var(--en-soft); color: var(--en); }
+.turn.ja .langtag { background: var(--ja-soft); color: var(--ja); }
+body.auto .mics, body.auto #livebar { display: none; }
+body:not(.auto) .autobar { display: none; }
 
 /* Settings */
 dialog { border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--fg); padding: 0; width: min(480px, calc(100% - 32px)); max-height: calc(100% - 32px); }
@@ -205,6 +226,12 @@ body.f2f #f2f { flex: 1; min-height: 0; display: grid; grid-template-rows: 1fr 1
 <footer>
   <div class="wrap">
     <div id="live" aria-live="polite"></div>
+    <div class="autobar" id="autobar">
+      <button class="bigmic" id="autoBtn" aria-pressed="false" aria-label="Start listening">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+      </button>
+      <div class="autotext"><b id="autoTitle">Tap to start</b><span id="autoSub">Then just talk, in English or 日本語. The language is detected automatically.</span></div>
+    </div>
     <div class="livebar" id="livebar">
       <button class="livebtn" id="liveBtn" aria-pressed="false"><span class="led"></span><span id="liveLbl">Start live conversation</span></button>
       <div class="livestate" id="liveState"></div>
@@ -268,6 +295,23 @@ body.f2f #f2f { flex: 1; min-height: 0; display: grid; grid-template-rows: 1fr 1
       </div>
     </div>
 
+    <h3>Listening</h3>
+    <div class="field" id="sttField">
+      <label for="sttMode">Speech recognition</label>
+      <select id="sttMode">
+        <option value="auto">Automatic language (Whisper, on this device)</option>
+        <option value="browser">Browser recognition (choose the language with buttons)</option>
+      </select>
+      <span class="hint">Automatic mode downloads a speech model once (about 75 MB) and then works offline-fast on this device.</span>
+    </div>
+    <div class="field" id="sizeField">
+      <label for="sttSize">Speech model</label>
+      <select id="sttSize">
+        <option value="base">Whisper base (more accurate)</option>
+        <option value="tiny">Whisper tiny (faster, for older phones)</option>
+      </select>
+    </div>
+
     <h3>Voice</h3>
     <label class="check"><input type="checkbox" id="autoSpeak" checked> Read translations aloud</label>
     <label class="check"><input type="checkbox" id="turnTaking" checked> In live conversation, switch to the other speaker after each translation</label>
@@ -320,8 +364,10 @@ body.f2f #f2f { flex: 1; min-height: 0; display: grid; grid-template-rows: 1fr 1
     engine: store.get("engine", "claude"),
     apiKey: store.get("apiKey", ""),
     model: store.get("model", "claude-opus-5-5"),
+    sttMode: store.get("sttMode", "auto"),
+    sttSize: store.get("sttSize", "base"),
   };
-  const FIELDS = { polite: "value", romaji: "checked", autoSpeak: "checked", turnTaking: "checked", pause: "value", rate: "value", engine: "value", apiKey: "value", model: "value" };
+  const FIELDS = { polite: "value", romaji: "checked", autoSpeak: "checked", turnTaking: "checked", pause: "value", rate: "value", engine: "value", apiKey: "value", model: "value", sttMode: "value", sttSize: "value" };
   function loadSettingsForm() { for (const k in FIELDS) $(k)[FIELDS[k]] = S[k]; syncEngineFields(); }
   function readSettingsForm() {
     for (const k in FIELDS) S[k] = FIELDS[k] === "value" ? String($(k).value).trim() : $(k).checked;
@@ -330,7 +376,13 @@ body.f2f #f2f { flex: 1; min-height: 0; display: grid; grid-template-rows: 1fr 1
   function syncEngineFields() { const c = $("engine").value === "claude"; $("keyField").hidden = !c; $("modelField").hidden = !c; }
   $("engine").addEventListener("change", syncEngineFields);
   $("setBtn").addEventListener("click", () => { loadSettingsForm(); try { $("settings").showModal(); } catch { $("settings").setAttribute("open", ""); } });
-  $("settings").addEventListener("close", () => { readSettingsForm(); render(); });
+  $("settings").addEventListener("close", () => {
+    const oldSize = S.sttSize, oldMode = S.sttMode;
+    readSettingsForm();
+    if (oldSize !== S.sttSize) resetWhisper();
+    if (oldMode !== S.sttMode) { if (autoOn) stopAuto(); if (live) stopLive(); }
+    applyMode(); render();
+  });
 
   /* ---------- environment: claude.ai artifact capabilities, or plain browser APIs ---------- */
   const env = { dict: null, sample: null, tts: null, ready: false };
@@ -352,6 +404,8 @@ body.f2f #f2f { flex: 1; min-height: 0; display: grid; grid-template-rows: 1fr 1
     $("envInfo").textContent = parts.join(" · ");
     $("standaloneSettings").hidden = !!env.sample;
     $("livebar").hidden = !canLive();
+    $("sttField").hidden = $("sizeField").hidden = hasClaude || !canAuto();
+    applyMode();
     const noMic = !env.dict && !WebSR;
     $("micEn").disabled = noMic; $("micJa").disabled = noMic;
     if (noMic) setStatus(IS_IOS ? "Voice input isn't available in this browser. On iPhone, open this page in Safari." : "Voice input isn't available in this browser. Use Chrome, Edge or Safari, or type below.");
@@ -369,6 +423,7 @@ body.f2f #f2f { flex: 1; min-height: 0; display: grid; grid-template-rows: 1fr 1
     wrap.dataset.id = t.id;
     const who = document.createElement("div"); who.className = "who";
     who.textContent = t.from === "en" ? "English speaker" : "日本語の話者";
+    if (t.auto) { const tag = document.createElement("span"); tag.className = "langtag"; tag.textContent = t.from === "en" ? "EN · auto" : "JA · 自動"; who.append(tag); }
     const b = document.createElement("div"); b.className = "bubble";
     const o = document.createElement("div"); o.className = "orig"; o.lang = t.from; o.textContent = t.text;
     const tr = document.createElement("div"); tr.className = "trans"; tr.lang = t.to;
@@ -399,7 +454,9 @@ body.f2f #f2f { flex: 1; min-height: 0; display: grid; grid-template-rows: 1fr 1
     if (!turns.length) {
       const e = document.createElement("div"); e.className = "empty";
       const h = document.createElement("h1"); h.textContent = "Talk across English and Japanese";
-      const p = document.createElement("p"); p.textContent = canLive() || !env.ready
+      const p = document.createElement("p"); p.textContent = autoMode()
+        ? "Tap the microphone once and just talk. Every sentence is recognised as English or Japanese automatically, translated and read aloud. It keeps listening until you tap again."
+        : canLive() || !env.ready
         ? "Tap “Start live conversation” and take turns talking. Each sentence is translated and read aloud, then the app listens for the other person."
         : "Press the button for the language you're speaking. Your words are translated and read aloud for the other person.";
       const ex = document.createElement("p"); ex.className = "ex"; ex.lang = "ja"; ex.textContent = "交互に話すだけで、翻訳されて相手の言語で読み上げられます。";
@@ -421,6 +478,12 @@ body.f2f #f2f { flex: 1; min-height: 0; display: grid; grid-template-rows: 1fr 1
     const lastToEn = [...turns].reverse().find((t) => t.to === "en" && (t.translation || t.streaming));
     if (lastToJa) { $("topBig").textContent = lastToJa.translation || lastToJa.streaming; $("topSmall").textContent = lastToJa.text; }
     if (lastToEn) { $("botBig").textContent = lastToEn.translation || lastToEn.streaming; $("botSmall").textContent = lastToEn.text; }
+    if (autoOn) {
+      const busyTxt = { recognising: ["認識中…", "Recognising…"], translating: ["翻訳中…", "Translating…"], speaking: ["読み上げ中…", "Speaking…"] }[phase];
+      $("topNow").textContent = busyTxt ? busyTxt[0] : "● 聞いています。日本語でどうぞ";
+      $("botNow").textContent = busyTxt ? busyTxt[1] : "● Listening. Speak English";
+      return;
+    }
     $("topNow").textContent = phase === "listening" ? (listening === "ja" ? "● どうぞ、日本語で話してください" : "相手が話しています…") : phase === "speaking" ? "読み上げ中…" : phase === "translating" ? "翻訳中…" : "";
     $("botNow").textContent = phase === "listening" ? (listening === "en" ? "● Your turn: speak English" : "Partner is speaking…") : phase === "speaking" ? "Speaking…" : phase === "translating" ? "Translating…" : "";
   }
@@ -551,15 +614,18 @@ body.f2f #f2f { flex: 1; min-height: 0; display: grid; grid-template-rows: 1fr 1
     }
   }
 
-  async function handleUtterance(text, from) {
+  async function handleUtterance(text, from, auto) {
     text = (text || "").trim();
     if (!text) return;
-    const t = { id: nextId++, from, to: other(from), text, translation: null, reading: null, error: null };
+    const t = { id: nextId++, from, to: other(from), text, translation: null, reading: null, error: null, auto: !!auto };
     turns.push(t);
     render();
     setPhase("translating");
     const ok = await runTranslation(t);
-    if (ok && S.autoSpeak) { setPhase("speaking"); await speak(t.translation, t.to); }
+    if (ok && S.autoSpeak) {
+      if (auto) await quietMoment(); // never talk over someone who is speaking
+      setPhase("speaking"); await speak(t.translation, t.to);
+    }
     setPhase("idle");
     return t;
   }
@@ -628,6 +694,7 @@ body.f2f #f2f { flex: 1; min-height: 0; display: grid; grid-template-rows: 1fr 1
       st.textContent = "Hands-free: listens, translates, speaks, then listens for the other person.";
     }
     renderF2F();
+    updateAutoUI();
   }
 
   function showLive() {
@@ -809,8 +876,250 @@ body.f2f #f2f { flex: 1; min-height: 0; display: grid; grid-template-rows: 1fr 1
     if (e.target.closest("input, textarea, select, dialog")) return;
     if (e.key === "e" || e.key === "E") { e.preventDefault(); micClick("en"); }
     if (e.key === "j" || e.key === "J") { e.preventDefault(); micClick("ja"); }
-    if (e.key === " " && canLive() && !e.target.closest("button")) { e.preventDefault(); live ? stopLive() : startLive(); }
+    if (e.key === " " && !e.target.closest("button")) {
+      if (autoMode()) { e.preventDefault(); autoOn ? stopAuto() : startAuto(); }
+      else if (canLive()) { e.preventDefault(); live ? stopLive() : startLive(); }
+    }
   });
+
+  /* ---------- automatic language: Whisper running on this device ---------- */
+  const TJS_URL = window.KAIWA_TJS_URL || "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.6/dist/transformers.min.js";
+  const WORKER_SRC = [
+    "const EN = 50259, JA = 50266, TRANSCRIBE = 50359, NOTS = 50363, SOT = 50258;",
+    "let model, processor, tokenizer, EnJaOnly;",
+    "self.onmessage = async (e) => {",
+    "  const m = e.data;",
+    "  try {",
+    "    if (m.type === 'load') {",
+    "      const tjs = await import(m.tjsUrl);",
+    "      const env = tjs.env;",
+    "      if (m.localModelPath) { env.allowLocalModels = true; env.allowRemoteModels = false; env.localModelPath = m.localModelPath; }",
+    "      else env.allowLocalModels = false;",
+    "      if (m.wasmPaths) env.backends.onnx.wasm.wasmPaths = m.wasmPaths;",
+    // Whisper normally guesses among ~100 languages; only allow English or Japanese, then force 'transcribe' + 'no timestamps'.
+    "      EnJaOnly = class extends tjs.LogitsProcessor {",
+    "        _call(ids, logits) {",
+    "          for (let i = 0; i < ids.length; i++) {",
+    "            const n = ids[i].length, d = logits[i].data;",
+    "            const keep = n === 1 ? [EN, JA] : n === 2 ? [TRANSCRIBE] : n === 3 ? [NOTS] : null;",
+    "            if (!keep) continue;",
+    "            const saved = keep.map((k) => d[k]); d.fill(-Infinity); keep.forEach((k, j) => { d[k] = saved[j]; });",
+    "          }",
+    "          return logits;",
+    "        }",
+    "      };",
+    "      const id = 'onnx-community/whisper-' + m.size;",
+    "      const progress_callback = (p) => self.postMessage({ type: 'progress', file: p.file, status: p.status, loaded: p.loaded, total: p.total });",
+    "      [processor, tokenizer, model] = await Promise.all([",
+    "        tjs.AutoProcessor.from_pretrained(id, { progress_callback }),",
+    "        tjs.AutoTokenizer.from_pretrained(id, { progress_callback }),",
+    "        tjs.WhisperForConditionalGeneration.from_pretrained(id, { dtype: { encoder_model: 'q8', decoder_model_merged: 'q8' }, device: 'wasm', progress_callback }),",
+    "      ]);",
+    "      self.postMessage({ type: 'ready' });",
+    "    } else if (m.type === 'transcribe') {",
+    "      const t0 = performance.now();",
+    "      const inputs = await processor(m.audio);",
+    "      const out = await model.generate({ ...inputs, decoder_input_ids: [SOT], logits_processor: [new EnJaOnly()], max_new_tokens: 160 });",
+    "      const ids = out.tolist()[0].map(Number);",
+    "      self.postMessage({ type: 'result', id: m.id, lang: ids[1] === JA ? 'ja' : 'en', text: tokenizer.decode(ids, { skip_special_tokens: true }).trim(), ms: Math.round(performance.now() - t0) });",
+    "    }",
+    "  } catch (err) { self.postMessage({ type: 'error', id: m.id, message: String((err && err.message) || err) }); }",
+    "};",
+  ].join("\n");
+
+  const whisper = { worker: null, loading: null, pending: new Map(), seq: 0, files: {} };
+  const canAuto = () => !hasClaude && !!navigator.mediaDevices?.getUserMedia && typeof WebAssembly === "object" && typeof Worker === "function";
+  const autoMode = () => canAuto() && S.sttMode === "auto";
+  function applyMode() { document.body.classList.toggle("auto", autoMode()); updateAutoUI(); }
+
+  function resetWhisper() {
+    try { whisper.worker?.terminate(); } catch {}
+    whisper.worker = null; whisper.loading = null; whisper.files = {}; whisperIsReady = false;
+    for (const p of whisper.pending.values()) p.reject(new Error("Speech model restarted."));
+    whisper.pending.clear();
+  }
+  function loadWhisper() {
+    if (whisper.loading) return whisper.loading;
+    whisper.loading = new Promise((resolve, reject) => {
+      let w;
+      try { w = new Worker(URL.createObjectURL(new Blob([WORKER_SRC], { type: "text/javascript" })), { type: "module" }); }
+      catch (e) { reject(new Error("This browser can't run the speech model.")); return; }
+      whisper.worker = w;
+      w.onmessage = (e) => {
+        const m = e.data;
+        if (m.type === "progress") {
+          if (m.status === "progress" && m.total) {
+            whisper.files[m.file] = [m.loaded, m.total];
+            let L = 0, T = 0; for (const k in whisper.files) { L += whisper.files[k][0]; T += whisper.files[k][1]; }
+            loadPct = Math.min(99, Math.round((L / T) * 100)); updateAutoUI();
+          }
+        } else if (m.type === "ready") { loadPct = null; resolve(); updateAutoUI(); }
+        else if (m.type === "result") { const p = whisper.pending.get(m.id); whisper.pending.delete(m.id); p?.resolve(m); }
+        else if (m.type === "error") {
+          const p = m.id != null && whisper.pending.get(m.id);
+          if (p) { whisper.pending.delete(m.id); p.reject(new Error(m.message)); } else reject(new Error(m.message));
+        }
+      };
+      w.onerror = (e) => reject(new Error((e && e.message) || "The speech model couldn't start."));
+      w.postMessage({ type: "load", size: S.sttSize, tjsUrl: new URL(TJS_URL, location.href).href, localModelPath: window.KAIWA_MODEL_PATH, wasmPaths: window.KAIWA_WASM_PATHS });
+    });
+    whisper.loading.catch(() => resetWhisper());
+    return whisper.loading;
+  }
+  function transcribe(audio) {
+    const id = ++whisper.seq;
+    return new Promise((resolve, reject) => {
+      whisper.pending.set(id, { resolve, reject });
+      whisper.worker.postMessage({ type: "transcribe", id, audio }, [audio.buffer]);
+    });
+  }
+
+  // --- always-on microphone with pause detection ---
+  let autoOn = false, loadPct = null, utt = null, preroll = [], noise = 0.006, aboveCount = 0, mutedUntil = 0, pumping = false;
+  const queue = [];
+  const mic = { ctx: null, stream: null, src: null, node: null };
+
+  function updateAutoUI() {
+    const btn = $("autoBtn"); if (!btn) return;
+    btn.setAttribute("aria-pressed", String(autoOn));
+    btn.setAttribute("aria-label", autoOn ? "Stop listening" : "Start listening");
+    let title, sub;
+    if (!autoOn) { title = "Tap to start"; sub = "Then just talk, in English or 日本語. The language is detected automatically."; }
+    else if (loadPct !== null || !whisperReady()) { title = "Getting ready… " + (loadPct ?? 0) + "%"; sub = "Downloading the speech model. First time only (about 75 MB); after that it starts in seconds."; }
+    else if (phase === "speaking") { title = "Speaking…"; sub = "Listening resumes right after."; }
+    else if (phase === "translating") { title = "Translating…"; sub = "Still listening for the next sentence."; }
+    else if (phase === "recognising") { title = "Recognising…"; sub = "Working out the language and the words."; }
+    else if (utt) { title = "Hearing you…"; sub = "Pause briefly when the sentence is done."; }
+    else { title = "Listening"; sub = "Speak English or 日本語. Tap to stop."; }
+    $("autoTitle").textContent = title; $("autoSub").textContent = sub;
+  }
+  let whisperIsReady = false;
+  const whisperReady = () => whisperIsReady;
+
+  function quietMoment() {
+    return new Promise((res) => {
+      const t0 = performance.now();
+      const tick = () => (!utt || !autoOn || performance.now() - t0 > 15000 ? res() : setTimeout(tick, 100));
+      tick();
+    });
+  }
+  function frameRms(d) { let s = 0; for (let i = 0; i < d.length; i++) s += d[i] * d[i]; return Math.sqrt(s / d.length); }
+  function onFrame(data, sr) {
+    if (!autoOn || !whisperIsReady) return;
+    const frameMs = (data.length / sr) * 1000;
+    const rms = frameRms(data);
+    $("autoBtn").style.setProperty("--lvl", Math.min(1, rms * 14).toFixed(2));
+    if (phase === "speaking" || performance.now() < mutedUntil) { if (utt) { utt = null; updateAutoUI(); } preroll = []; aboveCount = 0; return; }
+    const thr = Math.max(0.012, noise * 3);
+    const loud = rms > thr;
+    const frame = new Float32Array(data);
+    if (!utt) {
+      noise = loud ? noise * 0.995 + Math.min(rms, 0.08) * 0.005 : noise * 0.95 + rms * 0.05;
+      preroll.push(frame); if (preroll.length > Math.ceil(400 / frameMs)) preroll.shift();
+      aboveCount = loud ? aboveCount + 1 : 0;
+      if (aboveCount >= 2) { utt = { chunks: preroll.slice(), speechMs: aboveCount * frameMs, silenceMs: 0, sr }; preroll = []; updateAutoUI(); }
+      return;
+    }
+    utt.chunks.push(frame);
+    if (loud) { utt.speechMs += frameMs; utt.silenceMs = 0; } else utt.silenceMs += frameMs;
+    if (utt.silenceMs >= Number(S.pause) || utt.chunks.length * frameMs > 20000) {
+      const u = utt; utt = null; aboveCount = 0;
+      if (u.speechMs >= 300) { queue.push(to16k(u.chunks, u.sr)); pump(); }
+      updateAutoUI();
+    }
+  }
+  function to16k(chunks, sr) {
+    let n = 0; for (const c of chunks) n += c.length;
+    const all = new Float32Array(n); let o = 0; for (const c of chunks) { all.set(c, o); o += c.length; }
+    if (sr === 16000) return all;
+    const ratio = sr / 16000, out = new Float32Array(Math.floor(n / ratio));
+    for (let i = 0; i < out.length; i++) { // average the samples that fall into each output sample (cheap low-pass)
+      const a = Math.floor(i * ratio), b = Math.min(n, Math.max(a + 1, Math.floor((i + 1) * ratio)));
+      let s = 0; for (let j = a; j < b; j++) s += all[j]; out[i] = s / (b - a);
+    }
+    return out;
+  }
+  const JUNK = /^(thanks? (you )?for watching.*|please subscribe.*|ご視聴ありがとうございました.*|ご清聴ありがとうございました.*|チャンネル登録.*|字幕.*|[\[(（【].*[\])）】])$/i;
+  function cleanTranscript(t) {
+    t = (t || "").replace(/\s+/g, " ").trim();
+    if (!t || JUNK.test(t) || !/[\p{L}\p{N}]/u.test(t)) return "";
+    return t;
+  }
+  async function pump() {
+    if (pumping) return;
+    pumping = true;
+    while (queue.length && autoOn) {
+      const audio = queue.shift();
+      if (phase !== "translating") setPhase("recognising");
+      let r;
+      try { r = await transcribe(audio); }
+      catch (e) { if (autoOn) setStatus("Speech recognition failed: " + e.message); continue; }
+      const text = cleanTranscript(r.text);
+      if (!text) { setPhase("idle"); continue; }
+      await handleUtterance(text, r.lang, true);
+      mutedUntil = performance.now() + 400; // let the loudspeaker go quiet before listening again
+    }
+    pumping = false;
+    if (autoOn && phase !== "idle") setPhase("idle");
+  }
+
+  async function startAuto() {
+    unlockSpeech();
+    setStatus("");
+    // iOS needs the audio context created inside the tap.
+    try { mic.ctx = mic.ctx || new (window.AudioContext || window.webkitAudioContext)(); mic.ctx.resume(); } catch {}
+    autoOn = true; updateAutoUI(); renderF2F();
+    try {
+      mic.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    } catch (e) {
+      stopAuto();
+      setStatus(e && e.name === "NotFoundError" ? explainSRError("audio-capture") : explainSRError("not-allowed"));
+      return;
+    }
+    try { await loadWhisper(); whisperIsReady = true; }
+    catch (e) {
+      stopAuto();
+      if (self.crossOriginIsolated && navigator.serviceWorker?.controller) { store.set("noCOI", true); setStatus("Retrying in compatibility mode…"); unregisterCOI().then(() => location.reload()); return; }
+      setStatus("The speech model couldn't load (" + e.message + "). Check the connection, or choose “Browser recognition” in Settings.");
+      return;
+    }
+    if (!autoOn) return; // stopped while downloading
+    mic.src = mic.ctx.createMediaStreamSource(mic.stream);
+    mic.node = mic.ctx.createScriptProcessor(4096, 1, 1);
+    mic.node.onaudioprocess = (ev) => onFrame(ev.inputBuffer.getChannelData(0), mic.ctx.sampleRate);
+    mic.src.connect(mic.node); mic.node.connect(mic.ctx.destination);
+    try { wakeLock = await navigator.wakeLock?.request("screen"); } catch {}
+    setPhase("idle");
+  }
+  function stopAuto() {
+    autoOn = false; utt = null; preroll = []; queue.length = 0; aboveCount = 0;
+    try { mic.node && mic.node.disconnect(); mic.src && mic.src.disconnect(); } catch {}
+    mic.node = mic.src = null;
+    if (mic.stream) mic.stream.getTracks().forEach((t) => t.stop());
+    mic.stream = null;
+    stopSpeaking();
+    try { wakeLock?.release(); } catch {}
+    wakeLock = null;
+    $("autoBtn").style.setProperty("--lvl", 0);
+    setPhase("idle"); updateAutoUI();
+  }
+  $("autoBtn").addEventListener("click", () => (autoOn ? stopAuto() : startAuto()));
+
+  // --- use all processor cores: a tiny service worker adds the headers that allow multi-threading ---
+  async function unregisterCOI() {
+    try { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); } catch {}
+  }
+  function setupCOI() {
+    if (hasClaude || self.crossOriginIsolated || !("serviceWorker" in navigator) || !window.isSecureContext) return;
+    if (store.get("noCOI", false)) return;
+    navigator.serviceWorker.register("sw.js").then(() => {
+      if (navigator.serviceWorker.controller) return; // controlled but still not isolated: leave it
+      navigator.serviceWorker.addEventListener("controllerchange", () => {
+        let n = 0; try { n = Number(sessionStorage.getItem("kaiwa.coiReload") || 0); } catch {}
+        if (n < 1 && !autoOn && !live) { try { sessionStorage.setItem("kaiwa.coiReload", String(n + 1)); } catch {} location.reload(); }
+      });
+    }).catch(() => {});
+  }
 
   /* ---------- typed input ---------- */
   const JA_RE = /[぀-ヿ㐀-鿿ｦ-ﾟ]/;
@@ -878,6 +1187,23 @@ body.f2f #f2f { flex: 1; min-height: 0; display: grid; grid-template-rows: 1fr 1
       if (!vs.length) add("warn", "The browser reported no voices", "Reload the page once; some browsers load voices late.");
     } else add("bad", "This browser can't speak", "Use Chrome, Edge or Safari.");
 
+    if (autoMode()) {
+      const wl = add("run", "Speech model (automatic language): loading…");
+      const w0 = performance.now();
+      try {
+        await loadWhisper();
+        const ms = Math.round(performance.now() - w0);
+        wl.replaceWith(diagRow("ok", "Speech model ready (Whisper " + S.sttSize + ", " + (ms / 1000).toFixed(1) + " s)",
+          self.crossOriginIsolated ? "Using all processor cores." : "Running on one processor core. It still works, just a little slower."));
+        const tl = add("run", "Speech model: test run…");
+        const r0 = performance.now();
+        await transcribe(new Float32Array(16000));
+        tl.replaceWith(diagRow("ok", "Speech recognition speed: " + ((performance.now() - r0) / 1000).toFixed(1) + " s per sentence",
+          performance.now() - r0 > 5000 ? "That's slow on this device. Choose “Whisper tiny” under Speech model." : ""));
+      } catch (e) {
+        wl.replaceWith(diagRow("bad", "Speech model failed to load", ((e && e.message) || String(e)) + " Choose “Browser recognition” under Speech recognition instead."));
+      }
+    }
     const li = add("run", "Translation: testing…");
     const t = { id: -1, from: "en", to: "ja", text: "Good morning, nice to meet you." };
     const t0 = performance.now();
@@ -913,6 +1239,7 @@ body.f2f #f2f { flex: 1; min-height: 0; display: grid; grid-template-rows: 1fr 1
   });
   $("clearBtn").addEventListener("click", () => { turns.length = 0; $("settings").close(); render(); });
 
+  setupCOI();
   setPhase("idle");
   render();
   initEnv().then(render);
