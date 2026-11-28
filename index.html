@@ -5,10 +5,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Kaiwa Voice</title>
 <meta name="claude:viewport-fit-sides" content="cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Zen+Kaku+Gothic+New:wght@400;500;700&family=Space+Grotesk:wght@500;600&display=swap">
 <style>
-/* Layout: one-screen app. Header / scrolling conversation / mic dock.
+/* Layout: one-screen app. Header / scrolling conversation / live bar + mic dock.
    English speaker = left, sea-glass teal. Japanese speaker = right, ai-iro indigo. */
 :root {
   --bg: #f5f6f8;
@@ -20,6 +21,8 @@
   --en-soft: #e2f3f1;
   --ja: #3f3d9e;
   --ja-soft: #e8e7f7;
+  --ok: #1f7a3a;
+  --warn: #9a6200;
   --danger: #b4232f;
   --font-body: "Inter", "Zen Kaku Gothic New", system-ui, -apple-system, "Hiragino Sans", "Yu Gothic", sans-serif;
   --font-ja: "Zen Kaku Gothic New", "Hiragino Sans", "Yu Gothic", "Noto Sans JP", sans-serif;
@@ -29,13 +32,15 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #12141a; --surface: #1b1e26; --fg: #e9ebf0; --muted: #9aa2b1; --line: #2c303b;
-    --en: #4fc3b5; --en-soft: #15302d; --ja: #a5a3f5; --ja-soft: #24234a; --danger: #ff7a84;
+    --en: #4fc3b5; --en-soft: #15302d; --ja: #a5a3f5; --ja-soft: #24234a;
+    --ok: #5fd38a; --warn: #f0b44c; --danger: #ff7a84;
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --bg: #12141a; --surface: #1b1e26; --fg: #e9ebf0; --muted: #9aa2b1; --line: #2c303b;
-  --en: #4fc3b5; --en-soft: #15302d; --ja: #a5a3f5; --ja-soft: #24234a; --danger: #ff7a84;
+  --en: #4fc3b5; --en-soft: #15302d; --ja: #a5a3f5; --ja-soft: #24234a;
+  --ok: #5fd38a; --warn: #f0b44c; --danger: #ff7a84;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -75,59 +80,75 @@ main { flex: 1; min-height: 0; overflow-y: auto; }
 .turn.en .trans { color: var(--ja); font-family: var(--font-ja); }
 .turn.ja .trans { color: var(--en); }
 .reading { font-size: 13px; color: var(--muted); font-style: italic; margin-top: 2px; }
-.tools { display: flex; gap: 6px; margin-top: 8px; }
+.tools { display: flex; gap: 6px; margin-top: 8px; align-items: center; flex-wrap: wrap; }
 .tools button { border: 0; background: var(--bg); border-radius: 8px; padding: 3px 9px; font-size: 12px; color: var(--muted); }
 .tools button:hover { color: var(--fg); }
-.pending .trans { color: var(--muted) !important; font-weight: 400; }
+.tools .ms { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pending .trans:empty::before { content: "Translating…"; color: var(--muted); font-weight: 400; }
 .err { color: var(--danger); font-size: 13px; margin-top: 4px; }
-.empty { margin: 8vh auto 0; text-align: center; color: var(--muted); max-width: 420px; display: flex; flex-direction: column; gap: 10px; }
+.empty { margin: 6vh auto 0; text-align: center; color: var(--muted); max-width: 440px; display: flex; flex-direction: column; gap: 10px; }
 .empty h1 { font-family: var(--font-display); font-weight: 600; font-size: 24px; color: var(--fg); margin: 0; text-wrap: balance; }
 .empty .ex { font-family: var(--font-ja); color: var(--ja); }
 
 /* Live caption */
-#live { max-width: 900px; margin: 0 auto; min-height: 0; }
-#live:not(:empty) { padding-block: 8px; }
-.livecap { font-size: 16px; padding: 8px 12px; border-radius: 10px; border: 1px dashed var(--line); background: var(--surface); }
+#live { max-width: 900px; margin: 0 auto; }
+#live:not(:empty) { padding-top: 10px; }
+.livecap { font-size: 16px; padding: 8px 12px; border-radius: 10px; border: 1px dashed var(--line); background: var(--surface); overflow-wrap: anywhere; }
 .livecap .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; animation: pulse 1s infinite; vertical-align: middle; }
 @keyframes pulse { 50% { opacity: .25; } }
 
 /* Dock */
 footer { background: var(--surface); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom, 0px); }
 footer .wrap { max-width: 900px; margin: 0 auto; padding-block: 12px; display: flex; flex-direction: column; gap: 10px; }
+.livebar { display: flex; align-items: center; gap: 10px; }
+.livebtn { flex: none; border: 2px solid var(--fg); background: transparent; border-radius: 999px; padding: 8px 16px; font-weight: 600; display: inline-flex; align-items: center; gap: 8px; }
+.livebtn .led { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
+.livebtn[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+.livebtn[aria-pressed="true"] .led { background: #e5484d; animation: pulse 1.2s infinite; }
+.livestate { font-size: 13px; color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
+.livestate b { color: var(--fg); }
 .mics { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .mic {
-  border: 0; border-radius: 18px; padding: 14px 12px;
+  border: 0; border-radius: 18px; padding: 14px 12px; color: var(--surface);
   display: flex; align-items: center; justify-content: center; gap: 10px;
-  font-weight: 600; font-size: 16px; min-height: 64px; transition: transform .08s, box-shadow .2s;
+  font-weight: 600; font-size: 16px; min-height: 64px; transition: transform .08s, box-shadow .2s, opacity .2s;
 }
 .mic small { display: block; font-weight: 400; font-size: 12px; opacity: .85; }
 .mic .lbl { text-align: left; line-height: 1.25; }
 .mic svg { width: 26px; height: 26px; flex: none; }
 .mic.en { background: var(--en); }
 .mic.ja { background: var(--ja); font-family: var(--font-ja); }
-.mic { color: var(--surface); }
 .mic:active { transform: scale(.98); }
-.mic.on { box-shadow: 0 0 0 4px var(--bg), 0 0 0 7px currentColor; }
 .mic.en.on { box-shadow: 0 0 0 4px var(--surface), 0 0 0 7px var(--en); }
 .mic.ja.on { box-shadow: 0 0 0 4px var(--surface), 0 0 0 7px var(--ja); }
+body.is-live .mic:not(.on) { opacity: .55; }
 .mic:disabled { opacity: .45; cursor: not-allowed; }
 .typebar { display: flex; gap: 8px; }
 .typebar input { flex: 1; min-width: 0; border: 1px solid var(--line); background: var(--bg); border-radius: 10px; padding: 8px 12px; }
 .typebar button { border: 1px solid var(--line); background: var(--bg); border-radius: 10px; padding: 8px 12px; font-size: 13px; white-space: nowrap; }
-.status { font-size: 12px; color: var(--muted); min-height: 1em; }
+.status { font-size: 12px; color: var(--danger); min-height: 1em; }
 
 /* Settings */
-dialog { border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--fg); padding: 0; width: min(460px, calc(100% - 32px)); }
+dialog { border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--fg); padding: 0; width: min(480px, calc(100% - 32px)); max-height: calc(100% - 32px); }
 dialog::backdrop { background: rgb(0 0 0 / .4); }
 .dlg { padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; }
 .dlg h2 { margin: 0; font-family: var(--font-display); font-size: 18px; }
+.dlg h3 { margin: 4px 0 0; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 .field { display: flex; flex-direction: column; gap: 4px; }
 .field label, .field .lab { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 .field select, .field input[type=password], .field input[type=text] { border: 1px solid var(--line); background: var(--bg); border-radius: 10px; padding: 8px 10px; width: 100%; }
 .field .hint { font-size: 12px; color: var(--muted); }
-.check { display: flex; align-items: center; gap: 8px; font-size: 14px; }
-.dlg .row { display: flex; justify-content: flex-end; gap: 8px; }
+.check { display: flex; align-items: flex-start; gap: 8px; font-size: 14px; }
+.check input { margin-top: 4px; }
+.dlg .row { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 .dlg .row button { border: 1px solid var(--line); background: var(--fg); color: var(--bg); border-radius: 10px; padding: 8px 16px; }
+.dlg .row button.ghost { background: transparent; color: var(--fg); }
+.dlg .row button.danger { background: transparent; color: var(--danger); }
+#diag { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+#diag li { display: grid; grid-template-columns: 22px 1fr; gap: 6px; font-size: 14px; }
+#diag .mk { font-weight: 700; text-align: center; }
+#diag .ok .mk { color: var(--ok); } #diag .bad .mk { color: var(--danger); } #diag .warn .mk { color: var(--warn); } #diag .run .mk { color: var(--muted); }
+#diag .fix { display: block; font-size: 12.5px; color: var(--muted); }
 
 /* Face-to-face: top half is mirrored for the Japanese speaker across the table */
 body.f2f main { display: none; }
@@ -139,17 +160,20 @@ body.f2f #f2f { flex: 1; min-height: 0; display: grid; grid-template-rows: 1fr 1
 .half .big { font-size: clamp(22px, 5vw, 34px); line-height: 1.35; font-weight: 500; overflow-wrap: anywhere; }
 .half.top .big { font-family: var(--font-ja); color: var(--ja); }
 .half.bottom .big { color: var(--en); }
-.half .small { color: var(--muted); font-size: 14px; }
+.half .small { color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+.half .now { font-size: 13px; font-weight: 600; letter-spacing: .04em; min-height: 1.2em; }
+.half.top .now { color: var(--ja); font-family: var(--font-ja); }
+.half.bottom .now { color: var(--en); }
 
 @media (max-width: 480px) {
   .brand small { display: none; }
   .iconbtn .t { display: none; }
   header .wrap { gap: 8px; }
-  .mic { font-size: 15px; padding: 12px 8px; }
+  .mic { font-size: 15px; padding: 12px 8px; min-height: 56px; }
   .mic small { display: none; }
   .trans { font-size: 17px; }
 }
-@media (prefers-reduced-motion: reduce) { .livecap .dot { animation: none; } .mic { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .livecap .dot, .livebtn .led { animation: none !important; } .mic { transition: none; } }
 </style>
 </head>
 <body>
@@ -159,7 +183,7 @@ body.f2f #f2f { flex: 1; min-height: 0; display: grid; grid-template-rows: 1fr 1
     <div class="spacer"></div>
     <button class="iconbtn" id="f2fBtn" aria-pressed="false" title="Face-to-face mode: the top half flips for the person across the table">⇅<span class="t"> Face-to-face</span></button>
     <button class="iconbtn" id="copyBtn" title="Copy the whole conversation">Copy</button>
-    <button class="iconbtn" id="setBtn" title="Settings">Settings</button>
+    <button class="iconbtn" id="setBtn" title="Settings and setup check">Settings</button>
   </div>
 </header>
 
@@ -167,39 +191,51 @@ body.f2f #f2f { flex: 1; min-height: 0; display: grid; grid-template-rows: 1fr 1
 
 <section id="f2f" aria-label="Face-to-face view">
   <div class="half top" lang="ja">
+    <div class="now" id="topNow"></div>
     <div class="small" id="topSmall">相手の言葉がここに日本語で表示されます</div>
-    <div class="big" id="topBig">下の「日本語で話す」を押して話してください。</div>
+    <div class="big" id="topBig">「ライブ会話」を始めると、交互に話すだけで翻訳されます。</div>
   </div>
   <div class="half bottom">
+    <div class="now" id="botNow"></div>
     <div class="small" id="botSmall">Your partner's words appear here in English</div>
-    <div class="big" id="botBig">Tap “Speak English” and talk.</div>
+    <div class="big" id="botBig">Start a live conversation, then just take turns talking.</div>
   </div>
 </section>
 
 <footer>
   <div class="wrap">
     <div id="live" aria-live="polite"></div>
+    <div class="livebar" id="livebar">
+      <button class="livebtn" id="liveBtn" aria-pressed="false"><span class="led"></span><span id="liveLbl">Start live conversation</span></button>
+      <div class="livestate" id="liveState"></div>
+    </div>
     <div class="mics">
       <button class="mic en" id="micEn" aria-pressed="false">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
-        <span class="lbl">Speak English<small>→ 日本語に翻訳</small></span>
+        <span class="lbl"><span class="l1">Speak English</span><small>→ 日本語に翻訳</small></span>
       </button>
       <button class="mic ja" id="micJa" aria-pressed="false" lang="ja">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
-        <span class="lbl">日本語で話す<small>→ English</small></span>
+        <span class="lbl"><span class="l1">日本語で話す</span><small>→ English</small></span>
       </button>
     </div>
     <form class="typebar" id="typeForm">
       <input id="typeIn" type="text" placeholder="Or type in English or 日本語…" autocomplete="off" aria-label="Type a sentence to translate">
       <button type="submit">Translate</button>
     </form>
-    <div class="status" id="status"></div>
+    <div class="status" id="status" role="status"></div>
   </div>
 </footer>
 
 <dialog id="settings">
   <form class="dlg" method="dialog" id="setForm">
     <h2>Settings</h2>
+
+    <h3>Check this device</h3>
+    <ul id="diag"><li class="run"><span class="mk">·</span><span>Run the check to test the microphone, speech recognition, voices and translation on this phone or computer.</span></li></ul>
+    <div class="row" style="justify-content:flex-start"><button type="button" class="ghost" id="diagBtn">Run setup check</button></div>
+
+    <h3>Translation</h3>
     <div class="field">
       <label for="polite">Japanese politeness</label>
       <select id="polite">
@@ -209,12 +245,6 @@ body.f2f #f2f { flex: 1; min-height: 0; display: grid; grid-template-rows: 1fr 1
       </select>
     </div>
     <label class="check"><input type="checkbox" id="romaji" checked> Show romaji under Japanese translations</label>
-    <label class="check"><input type="checkbox" id="autoSpeak" checked> Read translations aloud</label>
-    <label class="check"><input type="checkbox" id="autoSend" checked> Translate automatically when the speaker pauses</label>
-    <div class="field">
-      <label for="rate">Speech speed</label>
-      <select id="rate"><option value="0.85">Slow</option><option value="1" selected>Normal</option><option value="1.15">Fast</option></select>
-    </div>
     <div id="standaloneSettings" hidden>
       <div class="field">
         <label for="engine">Translation engine</label>
@@ -231,18 +261,31 @@ body.f2f #f2f { flex: 1; min-height: 0; display: grid; grid-template-rows: 1fr 1
       <div class="field" id="modelField">
         <label for="model">Claude model</label>
         <select id="model">
-          <option value="claude-opus-5-5">Claude Opus 5.5 (best)</option>
-          <option value="claude-sonnet-5-5">Claude Sonnet 5.5</option>
-          <option value="claude-haiku-5-5">Claude Haiku 5.5 (fastest)</option>
+          <option value="claude-opus-5-5">Claude Opus 5.5 (best quality)</option>
+          <option value="claude-sonnet-5-5">Claude Sonnet 5.5 (balanced)</option>
+          <option value="claude-haiku-5-5">Claude Haiku 5.5 (fastest, good for live talk)</option>
         </select>
       </div>
     </div>
+
+    <h3>Voice</h3>
+    <label class="check"><input type="checkbox" id="autoSpeak" checked> Read translations aloud</label>
+    <label class="check"><input type="checkbox" id="turnTaking" checked> In live conversation, switch to the other speaker after each translation</label>
+    <div class="field">
+      <label for="pause">End of sentence after a pause of</label>
+      <select id="pause"><option value="900">0.9 s (fast talkers)</option><option value="1300" selected>1.3 s</option><option value="2000">2 s (slow, thoughtful)</option></select>
+    </div>
+    <div class="field">
+      <label for="rate">Speech speed</label>
+      <select id="rate"><option value="0.85">Slow</option><option value="1" selected>Normal</option><option value="1.15">Fast</option></select>
+    </div>
+
     <div class="field">
       <span class="lab">Running on</span>
       <span class="hint" id="envInfo">Detecting…</span>
     </div>
     <div class="row">
-      <button type="button" id="clearBtn" style="background:transparent;color:var(--danger)">Clear conversation</button>
+      <button type="button" class="danger" id="clearBtn">Clear conversation</button>
       <button value="ok">Done</button>
     </div>
   </form>
@@ -257,6 +300,10 @@ body.f2f #f2f { flex: 1; min-height: 0; display: grid; grid-template-rows: 1fr 1
     ja: { name: "Japanese", stt: "ja-JP", tts: "ja-JP", short: "ja" },
   };
   const other = (l) => (l === "en" ? "ja" : "en");
+  const UA = navigator.userAgent;
+  const IS_IOS = /iPhone|iPad|iPod/.test(UA) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const IS_ANDROID = /Android/.test(UA);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   /* ---------- settings (per-browser convenience) ---------- */
   const store = {
@@ -267,57 +314,84 @@ body.f2f #f2f { flex: 1; min-height: 0; display: grid; grid-template-rows: 1fr 1
     polite: store.get("polite", "polite"),
     romaji: store.get("romaji", true),
     autoSpeak: store.get("autoSpeak", true),
-    autoSend: store.get("autoSend", true),
+    turnTaking: store.get("turnTaking", true),
+    pause: store.get("pause", "1300"),
     rate: store.get("rate", "1"),
     engine: store.get("engine", "claude"),
     apiKey: store.get("apiKey", ""),
     model: store.get("model", "claude-opus-5-5"),
   };
-  function loadSettingsForm() {
-    $("polite").value = S.polite; $("romaji").checked = S.romaji; $("autoSpeak").checked = S.autoSpeak;
-    $("autoSend").checked = S.autoSend; $("rate").value = S.rate; $("engine").value = S.engine;
-    $("apiKey").value = S.apiKey; $("model").value = S.model; syncEngineFields();
+  const FIELDS = { polite: "value", romaji: "checked", autoSpeak: "checked", turnTaking: "checked", pause: "value", rate: "value", engine: "value", apiKey: "value", model: "value" };
+  function loadSettingsForm() { for (const k in FIELDS) $(k)[FIELDS[k]] = S[k]; syncEngineFields(); }
+  function readSettingsForm() {
+    for (const k in FIELDS) S[k] = FIELDS[k] === "value" ? String($(k).value).trim() : $(k).checked;
+    for (const k in S) store.set(k, S[k]);
   }
   function syncEngineFields() { const c = $("engine").value === "claude"; $("keyField").hidden = !c; $("modelField").hidden = !c; }
   $("engine").addEventListener("change", syncEngineFields);
   $("setBtn").addEventListener("click", () => { loadSettingsForm(); try { $("settings").showModal(); } catch { $("settings").setAttribute("open", ""); } });
-  $("settings").addEventListener("close", () => {
-    S.polite = $("polite").value; S.romaji = $("romaji").checked; S.autoSpeak = $("autoSpeak").checked;
-    S.autoSend = $("autoSend").checked; S.rate = $("rate").value; S.engine = $("engine").value;
-    S.apiKey = $("apiKey").value.trim(); S.model = $("model").value;
-    for (const k in S) store.set(k, S[k]);
-    tts.setRate?.(Number(S.rate));
-  });
+  $("settings").addEventListener("close", () => { readSettingsForm(); render(); });
 
   /* ---------- environment: claude.ai artifact capabilities, or plain browser APIs ---------- */
   const env = { dict: null, sample: null, tts: null, ready: false };
   const WebSR = window.SpeechRecognition || window.webkitSpeechRecognition;
   const hasClaude = !!(window.claude && typeof window.claude.use === "function");
+  const canLive = () => !env.dict && !!WebSR; // hands-free loop needs browser speech recognition
 
   async function initEnv() {
     if (hasClaude) {
       const [d, s, t] = await Promise.all(["dictation", "sample", "tts"].map((n) => window.claude.use(n).catch(() => null)));
       env.dict = d; env.sample = s; env.tts = t;
       if (d) wireDictation(d);
-      if (t) t.onState?.(({ state }) => { speakingNow = state !== "idle"; });
     }
     env.ready = true;
     const parts = [];
-    parts.push(env.dict ? "Claude dictation" : WebSR ? "browser speech recognition" : "no microphone (type instead)");
-    parts.push(env.sample ? "Claude translation" : S.engine === "claude" ? "Claude API" : "MyMemory");
+    parts.push(env.dict ? "Claude dictation" : WebSR ? "browser speech recognition" : "no speech recognition");
+    parts.push(env.sample ? "Claude translation" : S.engine === "claude" ? "Claude API (" + S.model + ")" : "MyMemory");
     parts.push(env.tts ? "Claude voice" : "speechSynthesis" in window ? "browser voice" : "no voice output");
     $("envInfo").textContent = parts.join(" · ");
     $("standaloneSettings").hidden = !!env.sample;
+    $("livebar").hidden = !canLive();
     const noMic = !env.dict && !WebSR;
     $("micEn").disabled = noMic; $("micJa").disabled = noMic;
-    if (noMic) setStatus("Voice input isn't available in this browser. Use Chrome, Edge or Safari, or type below.");
-    else if (!env.sample && S.engine === "claude" && !S.apiKey) setStatus("Add an Anthropic API key in Settings for Claude translation, or switch the engine to MyMemory.");
+    if (noMic) setStatus(IS_IOS ? "Voice input isn't available in this browser. On iPhone, open this page in Safari." : "Voice input isn't available in this browser. Use Chrome, Edge or Safari, or type below.");
+    else if (!env.sample && S.engine === "claude" && !S.apiKey) setStatus("Add an Anthropic API key in Settings, or switch the translation engine to MyMemory.");
   }
 
   /* ---------- conversation state ---------- */
-  const turns = []; // {id, from, to, text, translation, reading, error}
+  const turns = []; // {id, from, to, text, translation, reading, error, ms, streaming}
   let nextId = 1;
   function setStatus(t) { $("status").textContent = t || ""; }
+
+  function bubbleFor(t) {
+    const wrap = document.createElement("div");
+    wrap.className = "turn " + t.from + (t.translation == null && !t.error ? " pending" : "");
+    wrap.dataset.id = t.id;
+    const who = document.createElement("div"); who.className = "who";
+    who.textContent = t.from === "en" ? "English speaker" : "日本語の話者";
+    const b = document.createElement("div"); b.className = "bubble";
+    const o = document.createElement("div"); o.className = "orig"; o.lang = t.from; o.textContent = t.text;
+    const tr = document.createElement("div"); tr.className = "trans"; tr.lang = t.to;
+    tr.textContent = t.translation ?? t.streaming ?? "";
+    b.append(o, tr);
+    if (t.reading && S.romaji) { const r = document.createElement("div"); r.className = "reading"; r.textContent = t.reading; b.append(r); }
+    if (t.error) { const er = document.createElement("div"); er.className = "err"; er.textContent = t.error; b.append(er); }
+    const tools = document.createElement("div"); tools.className = "tools";
+    if (t.translation) {
+      const play = document.createElement("button"); play.type = "button"; play.textContent = "▶ Play";
+      play.addEventListener("click", () => { unlockSpeech(); speak(t.translation, t.to); });
+      tools.append(play);
+    }
+    if (t.error) {
+      const retry = document.createElement("button"); retry.type = "button"; retry.textContent = "Retry";
+      retry.addEventListener("click", () => runTranslation(t));
+      tools.append(retry);
+    }
+    if (t.ms) { const ms = document.createElement("span"); ms.className = "ms"; ms.textContent = (t.ms / 1000).toFixed(1) + " s"; tools.append(ms); }
+    if (tools.children.length) b.append(tools);
+    wrap.append(who, b);
+    return wrap;
+  }
 
   function render() {
     const log = $("log");
@@ -325,46 +399,30 @@ body.f2f #f2f { flex: 1; min-height: 0; display: grid; grid-template-rows: 1fr 1
     if (!turns.length) {
       const e = document.createElement("div"); e.className = "empty";
       const h = document.createElement("h1"); h.textContent = "Talk across English and Japanese";
-      const p = document.createElement("p"); p.textContent = "Press the button for the language you're speaking. Your words are translated and read aloud for the other person.";
-      const ex = document.createElement("p"); ex.className = "ex"; ex.lang = "ja"; ex.textContent = "話す言語のボタンを押してください。翻訳が相手の言語で読み上げられます。";
+      const p = document.createElement("p"); p.textContent = canLive() || !env.ready
+        ? "Tap “Start live conversation” and take turns talking. Each sentence is translated and read aloud, then the app listens for the other person."
+        : "Press the button for the language you're speaking. Your words are translated and read aloud for the other person.";
+      const ex = document.createElement("p"); ex.className = "ex"; ex.lang = "ja"; ex.textContent = "交互に話すだけで、翻訳されて相手の言語で読み上げられます。";
       e.append(h, p, ex); log.append(e);
     }
-    for (const t of turns) {
-      const wrap = document.createElement("div");
-      wrap.className = "turn " + t.from + (t.translation == null && !t.error ? " pending" : "");
-      const who = document.createElement("div"); who.className = "who";
-      who.textContent = t.from === "en" ? "English speaker" : "日本語の話者";
-      const b = document.createElement("div"); b.className = "bubble";
-      const o = document.createElement("div"); o.className = "orig"; o.lang = t.from; o.textContent = t.text;
-      const tr = document.createElement("div"); tr.className = "trans"; tr.lang = t.to;
-      tr.textContent = t.translation ?? (t.error ? "" : "Translating…");
-      b.append(o, tr);
-      if (t.reading && S.romaji) { const r = document.createElement("div"); r.className = "reading"; r.textContent = t.reading; b.append(r); }
-      if (t.error) { const er = document.createElement("div"); er.className = "err"; er.textContent = t.error; b.append(er); }
-      const tools = document.createElement("div"); tools.className = "tools";
-      if (t.translation) {
-        const play = document.createElement("button"); play.type = "button"; play.textContent = "▶ Play";
-        play.addEventListener("click", () => speak(t.translation, t.to, true));
-        tools.append(play);
-      }
-      if (t.error) {
-        const retry = document.createElement("button"); retry.type = "button"; retry.textContent = "Retry";
-        retry.addEventListener("click", () => runTranslation(t));
-        tools.append(retry);
-      }
-      if (tools.children.length) b.append(tools);
-      wrap.append(who, b); log.append(wrap);
-    }
-    const m = $("main"); m.scrollTop = m.scrollHeight;
+    for (const t of turns) log.append(bubbleFor(t));
+    scrollDown();
     renderF2F();
   }
+  function updateTurn(t) {
+    const old = document.querySelector('.turn[data-id="' + t.id + '"]');
+    if (!old) return render();
+    old.replaceWith(bubbleFor(t)); scrollDown(); renderF2F();
+  }
+  function scrollDown() { const m = $("main"); m.scrollTop = m.scrollHeight; }
 
   function renderF2F() {
-    // Top (mirrored) half shows Japanese for the Japanese speaker; bottom shows English.
-    const lastToJa = [...turns].reverse().find((t) => t.to === "ja" && t.translation);
-    const lastToEn = [...turns].reverse().find((t) => t.to === "en" && t.translation);
-    if (lastToJa) { $("topBig").textContent = lastToJa.translation; $("topSmall").textContent = lastToJa.text; }
-    if (lastToEn) { $("botBig").textContent = lastToEn.translation; $("botSmall").textContent = lastToEn.text; }
+    const lastToJa = [...turns].reverse().find((t) => t.to === "ja" && (t.translation || t.streaming));
+    const lastToEn = [...turns].reverse().find((t) => t.to === "en" && (t.translation || t.streaming));
+    if (lastToJa) { $("topBig").textContent = lastToJa.translation || lastToJa.streaming; $("topSmall").textContent = lastToJa.text; }
+    if (lastToEn) { $("botBig").textContent = lastToEn.translation || lastToEn.streaming; $("botSmall").textContent = lastToEn.text; }
+    $("topNow").textContent = phase === "listening" ? (listening === "ja" ? "● どうぞ、日本語で話してください" : "相手が話しています…") : phase === "speaking" ? "読み上げ中…" : phase === "translating" ? "翻訳中…" : "";
+    $("botNow").textContent = phase === "listening" ? (listening === "en" ? "● Your turn: speak English" : "Partner is speaking…") : phase === "speaking" ? "Speaking…" : phase === "translating" ? "Translating…" : "";
   }
 
   /* ---------- translation ---------- */
@@ -383,22 +441,25 @@ body.f2f #f2f { flex: 1; min-height: 0; display: grid; grid-template-rows: 1fr 1
       "The utterance came from speech recognition, so fix obvious recognition errors and missing punctuation, but keep the speaker's meaning, tone and intent. Translate only; never answer or comment on it.",
       ctx ? `Recent conversation, for context (pronouns, names, topic):\n${ctx}` : "",
       `New ${LANG[t.from].name} utterance:\n<utterance>${t.text}</utterance>`,
-      `Reply with only a JSON object: {"translation": string${toJa ? ', "romaji": string (Hepburn romanization of your translation)' : ""}}`,
+      toJa
+        ? "Write the Japanese translation on the first line. On the second line write ROMAJI: followed by its Hepburn romanization. Write nothing else."
+        : "Write only the English translation, nothing else.",
     ].filter(Boolean).join("\n\n");
   }
-  function parseJSON(text) {
-    const m = text.match(/\{[\s\S]*\}/);
-    if (!m) throw new Error("Unexpected reply from the translator.");
-    return JSON.parse(m[0]);
+  function splitReply(text) {
+    const i = text.search(/\n?\s*ROMAJI\s*:/i);
+    const translation = (i >= 0 ? text.slice(0, i) : text).trim();
+    const reading = i >= 0 ? text.slice(i).replace(/^\s*ROMAJI\s*:\s*/i, "").trim() : null;
+    return { translation, reading };
   }
 
-  async function translateClaudeCapability(t) {
-    const r = await env.sample.json(buildPrompt(t), { modelTier: "quick" });
-    return { translation: String(r.translation || "").trim(), reading: r.romaji ? String(r.romaji) : null };
+  async function translateClaudeCapability(t, onPartial) {
+    const r = await env.sample(buildPrompt(t), { modelTier: "quick", onText: ({ text }) => onPartial(splitReply(text).translation) });
+    return splitReply(r.text || "");
   }
 
-  async function translateClaudeAPI(t) {
-    if (!S.apiKey) throw new Error("Add your Anthropic API key in Settings, or switch the engine to MyMemory.");
+  async function translateClaudeAPI(t, onPartial) {
+    if (!S.apiKey) throw new Error("No API key. Open Settings and paste your Anthropic API key, or switch the engine to MyMemory.");
     const res = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: {
@@ -411,22 +472,40 @@ body.f2f #f2f { flex: 1; min-height: 0; display: grid; grid-template-rows: 1fr 1
       body: JSON.stringify({
         model: S.model,
         max_tokens: 2048,
+        stream: true,
         output_config: { effort: "low" },
         fallbacks: "default",
         messages: [{ role: "user", content: buildPrompt(t) }],
       }),
     });
-    const data = await res.json().catch(() => ({}));
     if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
       const msg = data?.error?.message || res.statusText;
       if (res.status === 401) throw new Error("The API key was rejected. Check it in Settings.");
-      if (res.status === 429) throw new Error("Rate limited by the API. Wait a moment and retry.");
-      throw new Error("Claude API error: " + msg);
+      if (res.status === 403) throw new Error("The API key isn't allowed to do this: " + msg);
+      if (res.status === 429) throw new Error("Rate limited by the Anthropic API. Wait a moment and retry.");
+      if (res.status === 400 && /credit|billing/i.test(msg)) throw new Error("Your Anthropic account has no credit. Add billing in the Anthropic Console.");
+      throw new Error("Claude API error " + res.status + ": " + msg);
     }
-    if (data.stop_reason === "refusal") throw new Error("Claude declined to translate this.");
-    const text = (data.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
-    const r = parseJSON(text);
-    return { translation: String(r.translation || "").trim(), reading: r.romaji ? String(r.romaji) : null };
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = "", text = "", stop = null;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
+        if (!line.startsWith("data:")) continue;
+        let ev; try { ev = JSON.parse(line.slice(5)); } catch { continue; }
+        if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta") { text += ev.delta.text; onPartial(splitReply(text).translation); }
+        else if (ev.type === "message_delta" && ev.delta?.stop_reason) stop = ev.delta.stop_reason;
+        else if (ev.type === "error") throw new Error("Claude API error: " + (ev.error?.message || "stream failed"));
+      }
+    }
+    if (stop === "refusal") throw new Error("Claude declined to translate this.");
+    return splitReply(text);
   }
 
   async function translateFree(t) {
@@ -435,68 +514,125 @@ body.f2f #f2f { flex: 1; min-height: 0; display: grid; grid-template-rows: 1fr 1
     if (!res.ok) throw new Error("MyMemory error " + res.status);
     const data = await res.json();
     const out = data?.responseData?.translatedText;
-    if (!out) throw new Error("No translation returned.");
+    if (!out || data.responseStatus >= 400) throw new Error("MyMemory: " + (data?.responseDetails || "no translation returned"));
     return { translation: out, reading: null };
   }
 
+  function translateWith(t, onPartial) {
+    return env.sample ? translateClaudeCapability(t, onPartial)
+      : S.engine === "claude" ? translateClaudeAPI(t, onPartial) : translateFree(t);
+  }
+
   async function runTranslation(t) {
-    t.error = null; t.translation = null; render();
+    t.error = null; t.translation = null; t.streaming = ""; t.ms = 0; updateTurn(t);
+    const t0 = performance.now();
+    let lastPaint = 0;
+    const onPartial = (s) => {
+      t.streaming = s;
+      const now = performance.now();
+      if (now - lastPaint > 60) { lastPaint = now; updateTurn(t); }
+    };
     try {
-      const r = env.sample ? await translateClaudeCapability(t)
-        : S.engine === "claude" ? await translateClaudeAPI(t) : await translateFree(t);
+      const r = await translateWith(t, onPartial);
       if (!r.translation) throw new Error("Empty translation.");
-      t.translation = r.translation; t.reading = r.reading;
-      render();
-      if (S.autoSpeak) speak(t.translation, t.to, false);
+      t.translation = r.translation; t.reading = r.reading; t.streaming = null;
+      t.ms = Math.round(performance.now() - t0);
+      updateTurn(t);
+      return true;
     } catch (e) {
       const code = e && e.code;
+      t.streaming = null;
       t.error = code === "not_granted" ? "Translation needs your permission. Allow it in this page's Permissions menu."
         : code === "rate_limited" ? "Too many translations right now. Wait a moment and retry."
+        : e instanceof TypeError ? "Couldn't reach the translation service. Check the internet connection."
         : (e && e.message) || "Translation failed.";
-      render();
+      updateTurn(t);
+      return false;
     }
   }
 
-  function addUtterance(text, from) {
+  async function handleUtterance(text, from) {
     text = (text || "").trim();
     if (!text) return;
     const t = { id: nextId++, from, to: other(from), text, translation: null, reading: null, error: null };
     turns.push(t);
-    runTranslation(t);
+    render();
+    setPhase("translating");
+    const ok = await runTranslation(t);
+    if (ok && S.autoSpeak) { setPhase("speaking"); await speak(t.translation, t.to); }
+    setPhase("idle");
+    return t;
   }
 
   /* ---------- speech output ---------- */
-  let speakingNow = false;
-  const tts = {
-    setRate(r) { if (env.tts) env.tts.setRate?.(r); },
-  };
-  function speak(text, lang, fromClick) {
+  let speechUnlocked = false;
+  function unlockSpeech() {
+    // iOS Safari only lets a page speak after speech was started from a tap once.
+    if (speechUnlocked || env.tts || !("speechSynthesis" in window)) return;
+    try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); speechUnlocked = true; } catch {}
+  }
+  function pickVoice(lang) {
+    if (!("speechSynthesis" in window)) return null;
+    const norm = (v) => (v.lang || "").replace("_", "-").toLowerCase();
+    const vs = speechSynthesis.getVoices().filter((v) => norm(v).startsWith(LANG[lang].short));
+    if (!vs.length) return null;
+    const exact = vs.filter((v) => norm(v) === LANG[lang].tts.toLowerCase());
+    const pool = exact.length ? exact : vs;
+    return pool.find((v) => /premium|enhanced|natural|neural|google/i.test(v.name)) || pool.find((v) => v.localService) || pool[0];
+  }
+  function speak(text, lang) {
     if (env.tts) {
-      env.tts.speak(text, { language: LANG[lang].short, rate: Number(S.rate) }).catch((e) => {
+      return env.tts.speak(text, { language: LANG[lang].short, rate: Number(S.rate) }).catch((e) => {
         if (e && (e.code === "not_granted" || e.code === "unavailable")) setStatus("Reading aloud is turned off for this page.");
-        else if (e && e.code === "busy") setStatus("Can't speak while the microphone is on.");
       });
-      return;
     }
-    if (!("speechSynthesis" in window)) return;
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = LANG[lang].tts; u.rate = Number(S.rate);
-    const v = speechSynthesis.getVoices().find((x) => x.lang && x.lang.toLowerCase().startsWith(LANG[lang].short));
-    if (v) u.voice = v;
-    speechSynthesis.cancel(); speechSynthesis.speak(u);
+    if (!("speechSynthesis" in window)) return Promise.resolve();
+    return new Promise((resolve) => {
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = LANG[lang].tts; u.rate = Number(S.rate);
+      const v = pickVoice(lang); if (v) u.voice = v;
+      let done = false;
+      const finish = () => { if (!done) { done = true; clearTimeout(guard); resolve(); } };
+      // Some browsers never fire onend; don't let the conversation hang.
+      const guard = setTimeout(finish, 2500 + text.length * (lang === "ja" ? 220 : 90) / Number(S.rate));
+      u.onend = finish; u.onerror = finish;
+      speechSynthesis.cancel();
+      speechSynthesis.speak(u);
+    });
+  }
+  function stopSpeaking() {
+    if (env.tts) env.tts.stop().catch(() => {});
+    if ("speechSynthesis" in window) speechSynthesis.cancel();
   }
   if ("speechSynthesis" in window) speechSynthesis.getVoices();
 
   /* ---------- speech input ---------- */
-  let listening = null; // "en" | "ja" | null
-  let buffer = "";
-  let partial = "";
-  let silenceTimer = 0;
-  let rec = null;
+  let phase = "idle";          // idle | listening | translating | speaking
+  let listening = null;        // language being listened to
+  let live = false;            // hands-free conversation loop
+  let nextSpeaker = "en";
+  let buffer = "", partial = "";
+  let silenceTimer = 0, rec = null, quickEnds = 0, lastStart = 0;
+  let wakeLock = null;
+
+  function setPhase(p) {
+    phase = p;
+    const st = $("liveState");
+    st.textContent = "";
+    if (live) {
+      const b = document.createElement("b");
+      b.textContent = p === "listening" ? (listening === "en" ? "Listening for English" : "日本語を聞いています")
+        : p === "translating" ? "Translating…" : p === "speaking" ? "Speaking the translation…" : (nextSpeaker === "en" ? "Next: English speaker" : "次は日本語の話者");
+      st.append(b, document.createTextNode(p === "listening" ? " · tap the other language to switch speaker" : ""));
+    } else {
+      st.textContent = "Hands-free: listens, translates, speaks, then listens for the other person.";
+    }
+    renderF2F();
+  }
 
   function showLive() {
-    const live = $("live");
-    live.textContent = "";
+    const box = $("live");
+    box.textContent = "";
     if (!listening) return;
     const d = document.createElement("div"); d.className = "livecap";
     const dot = document.createElement("span"); dot.className = "dot";
@@ -504,50 +640,148 @@ body.f2f #f2f { flex: 1; min-height: 0; display: grid; grid-template-rows: 1fr 1
     const txt = document.createElement("span"); txt.lang = listening;
     const words = (buffer + " " + partial).trim();
     txt.textContent = words || (listening === "en" ? "Listening… speak English" : "聞いています… 日本語でどうぞ");
-    d.append(dot, txt); live.append(d);
+    d.append(dot, txt); box.append(d);
   }
   function setMicUI() {
     for (const [l, id] of [["en", "micEn"], ["ja", "micJa"]]) {
-      const b = $(id); const on = listening === l;
+      const b = $(id); const on = listening === l || (live && !listening && nextSpeaker === l);
       b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on));
-      b.querySelector(".lbl").firstChild.textContent = on ? (l === "en" ? "Tap to finish" : "タップで終了") : (l === "en" ? "Speak English" : "日本語で話す");
+      b.querySelector(".l1").textContent = (listening === l && !live) ? (l === "en" ? "Tap to finish" : "タップで終了") : (l === "en" ? "Speak English" : "日本語で話す");
     }
+    $("liveBtn").setAttribute("aria-pressed", String(live));
+    $("liveLbl").textContent = live ? "Stop" : "Start live conversation";
+    document.body.classList.toggle("is-live", live);
     showLive();
   }
-  function finishUtterance() {
-    clearTimeout(silenceTimer);
-    const from = listening; const text = (buffer + " " + partial).trim();
-    listening = null; buffer = ""; partial = "";
-    setMicUI();
-    if (from && text) addUtterance(text, from);
+
+  // --- browser speech recognition (Chrome, Edge, Safari, Android) ---
+  function listenOnce(lang) {
+    return new Promise((resolve) => {
+      buffer = ""; partial = ""; listening = lang;
+      setPhase("listening"); setMicUI();
+      const r = new WebSR();
+      rec = r;
+      r.lang = LANG[lang].stt; r.interimResults = true; r.maxAlternatives = 1;
+      r.continuous = !IS_IOS; // iOS Safari is unreliable in continuous mode; it ends on its own after a pause.
+      let errored = null;
+      const arm = () => {
+        clearTimeout(silenceTimer);
+        silenceTimer = setTimeout(() => { if (rec === r && (buffer || partial)) { try { r.stop(); } catch {} } }, Number(S.pause));
+      };
+      r.onresult = (ev) => {
+        let interim = "", fin = "";
+        for (let i = 0; i < ev.results.length; i++) {
+          const res = ev.results[i];
+          if (res.isFinal) fin += (fin && lang === "en" ? " " : "") + res[0].transcript.trim();
+          else interim += res[0].transcript;
+        }
+        buffer = fin; partial = interim.trim(); showLive(); arm();
+      };
+      r.onerror = (ev) => { errored = ev.error; };
+      r.onend = () => {
+        clearTimeout(silenceTimer);
+        if (rec === r) rec = null;
+        const text = (buffer + " " + partial).trim();
+        listening = null; buffer = ""; partial = ""; setMicUI();
+        resolve({ text, error: errored, lang });
+      };
+      lastStart = performance.now();
+      try { r.start(); } catch (e) { rec = null; listening = null; setMicUI(); resolve({ text: "", error: "start-failed", lang }); }
+    });
   }
-  function armSilence() {
-    clearTimeout(silenceTimer);
-    if (!S.autoSend) return;
-    silenceTimer = setTimeout(() => { if (listening && !partial) stopListening(); }, 1500);
+  function explainSRError(err) {
+    if (err === "not-allowed" || err === "service-not-allowed")
+      return IS_IOS ? "Microphone or speech recognition is blocked. On iPhone: Settings → Safari → Microphone → Allow, and Settings → Privacy & Security → Speech Recognition → allow Safari. Then reload."
+        : "Microphone permission is blocked. Click the icon left of the address bar, allow the microphone, then reload.";
+    if (err === "audio-capture") return "No microphone found. Check that one is connected and not in use by another app.";
+    if (err === "network") return "Speech recognition needs an internet connection (Chrome sends audio to Google's speech service).";
+    if (err === "language-not-supported") return "This browser can't recognise that language. Try Chrome or Safari.";
+    if (err === "start-failed") return "Couldn't start the microphone. Reload the page and try again.";
+    return null;
   }
 
-  // claude.ai dictation capability
+  async function liveLoop() {
+    while (live) {
+      const lang = nextSpeaker;
+      const r = await listenOnce(lang);
+      if (!live) { if (r.text) await handleUtterance(r.text, r.lang); break; }
+      const fatal = explainSRError(r.error);
+      if (fatal) { setStatus(fatal); stopLive(); break; }
+      if (!r.text) {
+        // Nobody spoke, the browser timed out, or the speaker was switched. Restart, backing off if it keeps ending instantly.
+        quickEnds = performance.now() - lastStart < 1000 && r.error !== "aborted" ? quickEnds + 1 : 0;
+        if (quickEnds >= 5) { setStatus("The browser keeps stopping the microphone. Tap Start again, or run the setup check in Settings."); stopLive(); break; }
+        await sleep(quickEnds ? 400 : 50);
+        continue;
+      }
+      quickEnds = 0;
+      if (S.turnTaking && nextSpeaker === lang) nextSpeaker = other(lang); // tapping a language during translation overrides this
+      await handleUtterance(r.text, r.lang);
+      await sleep(250); // let the loudspeaker go quiet before listening again
+    }
+    setPhase("idle"); setMicUI();
+  }
+  async function startLive() {
+    if (!WebSR) return;
+    unlockSpeech();
+    setStatus("");
+    live = true; setMicUI();
+    try { wakeLock = await navigator.wakeLock?.request("screen"); } catch {}
+    liveLoop();
+  }
+  function stopLive() {
+    live = false;
+    clearTimeout(silenceTimer);
+    if (rec) { try { rec.abort(); } catch {} }
+    stopSpeaking();
+    try { wakeLock?.release(); } catch {}
+    wakeLock = null;
+    setPhase("idle"); setMicUI();
+  }
+  $("liveBtn").addEventListener("click", () => (live ? stopLive() : startLive()));
+  document.addEventListener("visibilitychange", async () => {
+    if (document.visibilityState === "visible" && live && !wakeLock) { try { wakeLock = await navigator.wakeLock?.request("screen"); } catch {} }
+  });
+
+  // --- claude.ai dictation capability (artifact) ---
   function wireDictation(d) {
-    d.onPartial(({ text }) => { partial = text; showLive(); if (!text) armSilence(); else clearTimeout(silenceTimer); });
-    d.onFinal(({ text }) => { buffer += text; partial = ""; showLive(); armSilence(); });
+    d.onPartial(({ text }) => { partial = text; showLive(); clearTimeout(silenceTimer); if (!text) armDictSilence(); });
+    d.onFinal(({ text }) => { buffer += text; partial = ""; showLive(); armDictSilence(); });
     d.onState(({ state, reason }) => {
       if (state === "idle" && listening) {
-        finishUtterance();
+        const from = listening, text = (buffer + " " + partial).trim();
+        listening = null; buffer = ""; partial = ""; setMicUI();
+        if (text) handleUtterance(text, from);
         if (reason === "unavailable") setStatus("Dictation isn't available for that language here. Try typing.");
-        else if (reason === "not_granted") setStatus("Microphone access was turned off for this page. Re-enable it in the page's Permissions menu.");
+        else if (reason === "not_granted") setStatus("Microphone access is off for this page. Turn it on in the page's Permissions menu.");
         else if (reason === "upstream_error") setStatus("The microphone or speech service failed. Try again.");
       }
     });
   }
+  function armDictSilence() {
+    clearTimeout(silenceTimer);
+    silenceTimer = setTimeout(() => { if (listening && !partial) env.dict.stop().catch(() => {}); }, Number(S.pause));
+  }
 
-  function startListening(lang) {
-    if (env.tts && speakingNow) env.tts.stop().catch(() => {});
-    if ("speechSynthesis" in window) speechSynthesis.cancel();
+  // --- the two language buttons ---
+  let pttBusy = false;
+  async function micClick(lang) {
+    if (!env.ready) return;
+    unlockSpeech();
     setStatus("");
+    if (live) {
+      // In live mode the buttons choose who speaks next.
+      nextSpeaker = lang;
+      if (phase === "speaking") stopSpeaking();
+      if (!listening) setPhase(phase);
+      if (listening && listening !== lang && rec && !(buffer || partial)) { try { rec.abort(); } catch {} }
+      setMicUI();
+      return;
+    }
+    stopSpeaking();
     if (env.dict) {
-      // Must be called synchronously from the click.
-      const p = env.dict.start({ language: LANG[lang].short });
+      if (listening) { env.dict.stop().catch(() => {}); return; }
+      const p = env.dict.start({ language: LANG[lang].short }); // must run synchronously in the click
       listening = lang; buffer = ""; partial = ""; setMicUI();
       p.catch((e) => {
         listening = null; setMicUI();
@@ -559,36 +793,15 @@ body.f2f #f2f { flex: 1; min-height: 0; display: grid; grid-template-rows: 1fr 1
       return;
     }
     if (!WebSR) return;
-    rec = new WebSR();
-    rec.lang = LANG[lang].stt; rec.interimResults = true; rec.continuous = !S.autoSend; rec.maxAlternatives = 1;
-    listening = lang; buffer = ""; partial = ""; setMicUI();
-    rec.onresult = (ev) => {
-      let interim = "";
-      for (let i = ev.resultIndex; i < ev.results.length; i++) {
-        const r = ev.results[i];
-        if (r.isFinal) buffer += (buffer && lang === "en" ? " " : "") + r[0].transcript.trim();
-        else interim += r[0].transcript;
-      }
-      partial = interim; showLive();
-    };
-    rec.onerror = (ev) => {
-      if (ev.error === "not-allowed" || ev.error === "service-not-allowed") setStatus("Microphone permission was blocked. Allow it in the browser's site settings.");
-      else if (ev.error === "no-speech") setStatus("No speech heard. Tap the button and speak.");
-      else if (ev.error !== "aborted") setStatus("Speech recognition error: " + ev.error);
-    };
-    rec.onend = () => { rec = null; if (listening) finishUtterance(); };
-    try { rec.start(); } catch (e) { listening = null; setMicUI(); setStatus("Couldn't start the microphone."); }
-  }
-  function stopListening() {
-    clearTimeout(silenceTimer);
-    if (env.dict) { env.dict.stop().catch(() => {}); return; } // onState("idle") finishes the turn
-    if (rec) { try { rec.stop(); } catch { finishUtterance(); } } else finishUtterance();
-  }
-  function micClick(lang) {
-    if (!env.ready) return;
-    if (listening === lang) return stopListening();
-    if (listening) { stopListening(); return; }
-    startListening(lang);
+    if (listening) { if (rec) { try { rec.stop(); } catch {} } return; }
+    if (pttBusy) return;
+    pttBusy = true;
+    const r = await listenOnce(lang);
+    pttBusy = false;
+    const msg = explainSRError(r.error);
+    if (msg) setStatus(msg);
+    else if (!r.text && r.error === "no-speech") setStatus("No speech heard. Tap the button and speak.");
+    if (r.text) await handleUtterance(r.text, r.lang);
   }
   $("micEn").addEventListener("click", () => micClick("en"));
   $("micJa").addEventListener("click", () => micClick("ja"));
@@ -596,17 +809,92 @@ body.f2f #f2f { flex: 1; min-height: 0; display: grid; grid-template-rows: 1fr 1
     if (e.target.closest("input, textarea, select, dialog")) return;
     if (e.key === "e" || e.key === "E") { e.preventDefault(); micClick("en"); }
     if (e.key === "j" || e.key === "J") { e.preventDefault(); micClick("ja"); }
+    if (e.key === " " && canLive() && !e.target.closest("button")) { e.preventDefault(); live ? stopLive() : startLive(); }
   });
 
   /* ---------- typed input ---------- */
   const JA_RE = /[぀-ヿ㐀-鿿ｦ-ﾟ]/;
   $("typeForm").addEventListener("submit", (e) => {
     e.preventDefault();
+    unlockSpeech();
     const v = $("typeIn").value.trim();
     if (!v) return;
     $("typeIn").value = "";
-    addUtterance(v, JA_RE.test(v) ? "ja" : "en");
+    handleUtterance(v, JA_RE.test(v) ? "ja" : "en");
   });
+
+  /* ---------- setup check ---------- */
+  function diagRow(state, title, fix) {
+    const li = document.createElement("li"); li.className = state;
+    const mk = document.createElement("span"); mk.className = "mk";
+    mk.textContent = state === "ok" ? "✓" : state === "bad" ? "✗" : state === "warn" ? "!" : "…";
+    const body = document.createElement("span"); body.textContent = title;
+    if (fix) { const f = document.createElement("span"); f.className = "fix"; f.textContent = fix; body.append(f); }
+    li.append(mk, body); return li;
+  }
+  async function voicesReady() {
+    if (!("speechSynthesis" in window)) return [];
+    let v = speechSynthesis.getVoices();
+    for (let i = 0; i < 15 && !v.length; i++) { await sleep(100); v = speechSynthesis.getVoices(); }
+    return v;
+  }
+  async function runDiagnostics() {
+    readSettingsForm();
+    unlockSpeech();
+    const list = $("diag"); list.textContent = "";
+    const add = (...a) => { const li = diagRow(...a); list.append(li); return li; };
+    const browser = IS_IOS ? (/CriOS/.test(UA) ? "Chrome on iPhone/iPad" : /FxiOS/.test(UA) ? "Firefox on iPhone/iPad" : "Safari on iPhone/iPad")
+      : /Edg\//.test(UA) ? "Edge" : /Chrome\//.test(UA) ? (IS_ANDROID ? "Chrome on Android" : "Chrome") : /Firefox\//.test(UA) ? "Firefox" : /Safari\//.test(UA) ? "Safari" : "Unknown browser";
+    add("ok", "Browser: " + browser + (hasClaude ? " (inside claude.ai)" : ""));
+
+    if (!hasClaude) {
+      add(window.isSecureContext ? "ok" : "bad", window.isSecureContext ? "Secure page (https or localhost)" : "Page isn't secure, so the microphone is blocked",
+        window.isSecureContext ? "" : "Open the app from an https:// address (GitHub Pages) or http://localhost, not by double-clicking the file.");
+    }
+
+    if (env.dict) add("warn", "Speech recognition: Claude dictation", "Hands-free live mode isn't available inside claude.ai; tap a language for each turn. For hands-free, use the GitHub Pages version.");
+    else if (WebSR) add("ok", "Speech recognition supported", IS_IOS && /CriOS|FxiOS/.test(UA) ? "On iPhone it works most reliably in Safari." : "");
+    else add("bad", "No speech recognition in this browser",
+      IS_IOS ? "Open the page in Safari." : /Firefox/.test(UA) ? "Firefox doesn't support it. Use Chrome, Edge or Safari." : hasClaude ? "Inside claude.ai, voice input needs Chrome or Edge on a computer. On phones, use the GitHub Pages version." : "Use Chrome, Edge or Safari.");
+
+    if (!hasClaude && navigator.mediaDevices?.getUserMedia) {
+      const li = add("run", "Microphone: asking for access…");
+      try {
+        const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+        s.getTracks().forEach((t) => t.stop());
+        li.replaceWith(diagRow("ok", "Microphone allowed"));
+      } catch (e) {
+        li.replaceWith(diagRow("bad", "Microphone blocked (" + (e.name || "error") + ")", e.name === "NotFoundError" ? explainSRError("audio-capture") : explainSRError("not-allowed")));
+      }
+    }
+
+    if (env.tts) add("ok", "Voice output: Claude voice");
+    else if ("speechSynthesis" in window) {
+      const vs = await voicesReady();
+      const ja = pickVoice("ja"), en = pickVoice("en");
+      add(ja ? "ok" : "bad", ja ? "Japanese voice: " + ja.name : "No Japanese voice installed",
+        ja ? "" : IS_IOS ? "iPhone: Settings → Accessibility → Spoken Content → Voices → Japanese, and download one (e.g. Kyoko)." : IS_ANDROID ? "Android: Settings → Text-to-speech output → Google → install Japanese voice data." : "Install a Japanese voice in your system's speech settings, or use Chrome, which includes Google voices.");
+      add(en ? "ok" : "warn", en ? "English voice: " + en.name : "No English voice found", en ? "" : "Install an English voice in your system's speech settings.");
+      if (!vs.length) add("warn", "The browser reported no voices", "Reload the page once; some browsers load voices late.");
+    } else add("bad", "This browser can't speak", "Use Chrome, Edge or Safari.");
+
+    const li = add("run", "Translation: testing…");
+    const t = { id: -1, from: "en", to: "ja", text: "Good morning, nice to meet you." };
+    const t0 = performance.now();
+    try {
+      const r = await translateWith(t, () => {});
+      const ms = Math.round(performance.now() - t0);
+      const engine = env.sample ? "Claude" : S.engine === "claude" ? S.model : "MyMemory";
+      li.replaceWith(diagRow(ms > 4000 ? "warn" : "ok", `Translation works (${engine}, ${(ms / 1000).toFixed(1)} s): ${r.translation}`,
+        ms > 4000 && S.engine === "claude" && !env.sample ? "That's slow for live talk. Choose Claude Haiku 5.5 under Claude model for faster replies." : ""));
+    } catch (e) {
+      li.replaceWith(diagRow("bad", "Translation failed", (e && e.message) || String(e)));
+    }
+
+    if (!hasClaude) add(navigator.wakeLock ? "ok" : "warn", navigator.wakeLock ? "Screen stays on during a live conversation" : "Screen may lock during a conversation",
+      navigator.wakeLock ? "" : "Turn auto-lock off for the conversation; listening stops when the screen locks.");
+  }
+  $("diagBtn").addEventListener("click", () => { $("diagBtn").disabled = true; runDiagnostics().finally(() => { $("diagBtn").disabled = false; }); });
 
   /* ---------- misc controls ---------- */
   $("f2fBtn").addEventListener("click", () => {
@@ -623,10 +911,11 @@ body.f2f #f2f { flex: 1; min-height: 0; display: grid; grid-template-rows: 1fr 1
     try { await navigator.clipboard.writeText(text); setStatus("Conversation copied."); }
     catch { setStatus("Copy isn't allowed here. Select the text on screen instead."); }
   });
-  $("clearBtn").addEventListener("click", () => { turns.length = 0; render(); $("settings").close(); });
+  $("clearBtn").addEventListener("click", () => { turns.length = 0; $("settings").close(); render(); });
 
+  setPhase("idle");
   render();
-  initEnv();
+  initEnv().then(render);
 })();
 </script>
 </body>
